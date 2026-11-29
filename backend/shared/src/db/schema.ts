@@ -509,6 +509,15 @@ export const userSettings = pgTable(
      * extra-account add-on). Synced from the Dodo webhook; 0 on other plans.
      */
     extraAccounts: integer("extra_accounts").default(0).notNull(),
+    /** "How did you hear about us?" answer from onboarding step 1 (0051). */
+    signupSource: text("signup_source"),
+    /** First-visit UTM tags, referrer and landing page; written once (0051). */
+    signupAttribution: jsonb("signup_attribution").$type<Record<string, string>>(),
+    /** Founder lifecycle emails already sent: { welcome?: ISO, noAccount?: ISO, noPost?: ISO } (0051). */
+    lifecycleEmails: jsonb("lifecycle_emails")
+      .$type<Record<string, string>>()
+      .default({})
+      .notNull(),
     /** Active Teams workspace for collaboration context (nullable). */
     activeWorkspaceId: uuid("active_workspace_id"),
   },

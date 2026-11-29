@@ -12,6 +12,7 @@ import { startPlatformJobOnServer } from "../../publish/server-platform-jobs.js"
 import { maybeFinalizePostPublish } from "../../publish/finalize-post.js";
 import { isValidUUID } from "../../lib/validation.js";
 import { reconcileAgencyExtraAccounts } from "../../lib/extra-accounts.js";
+import { runLifecycleEmails } from "../../lib/lifecycle-emails.js";
 
 async function enqueueSchedulerCron(
   request: FastifyRequest,
@@ -179,6 +180,19 @@ export async function registerCronRoutes(app: FastifyInstance) {
       .then((r) => console.log("[cron/agency-extra-accounts] done", r))
       .catch((e: unknown) =>
         console.error("[cron/agency-extra-accounts] failed", String(e)),
+      );
+    return reply.status(202).send({ accepted: true });
+  });
+
+  /** Founder welcome + activation nudges (lib/lifecycle-emails.ts). Every 10 min. */
+  app.post("/cron/lifecycle-emails", async (request, reply) => {
+    if (!verifyCronSecretFromAuthorizationHeader(request.headers.authorization)) {
+      return reply.status(401).send({ error: "Unauthorized" });
+    }
+    void runLifecycleEmails()
+      .then((r) => console.log("[cron/lifecycle-emails] done", r))
+      .catch((e: unknown) =>
+        console.error("[cron/lifecycle-emails] failed", String(e)),
       );
     return reply.status(202).send({ accepted: true });
   });

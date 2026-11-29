@@ -10,7 +10,7 @@ export interface Env {
 
 const CRON_JOBS: Record<string, readonly string[]> = {
   "*/5 * * * *": ["publish-scheduled", "autoplug"],
-  "*/10 * * * *": ["repost"],
+  "*/10 * * * *": ["repost", "lifecycle-emails"],
   "0 6 * * *": ["token-health", "billing-zombie-cleanup", "agency-extra-accounts"],
 };
 
