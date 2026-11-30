@@ -84,7 +84,7 @@ export function PricingCards({
           Pricing
         </div>
         <Heading className="font-serif text-[clamp(28px,4.5vw,44px)] font-extrabold leading-tight tracking-tight text-balance text-[#333C4D] dark:text-white">
-          One price per account. Two plans. That&apos;s it.
+          {`One price per account: free, $${formatMoney(getPlanPrice("creator", "monthly").price)} or $${formatMoney(getPlanPrice("agency", "monthly").price)} a month.`}
         </Heading>
         <p className="max-w-[52ch] text-[15px] leading-relaxed text-muted-foreground">
           Every plan posts to {NETWORKS}, with unlimited posts, the API, MCP and

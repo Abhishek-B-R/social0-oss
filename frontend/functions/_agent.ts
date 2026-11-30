@@ -75,7 +75,7 @@ export function pricingCrawlerHtml(): string {
       `<tr><th scope="row">${escapeHtml(r.plan)}</th><td>${escapeHtml(r.monthly)}</td><td>${escapeHtml(r.yearly)}</td><td>${escapeHtml(r.accounts)}</td><td>${escapeHtml(r.api)}</td></tr>`,
   ).join("\n      ");
   return `<article id="prerender">
-  <h1>Social0 pricing</h1>
+  <h1>Social0 pricing: one price per account, free, $29.90 or $59.90 a month</h1>
   <p>Updated ${PRICING_UPDATED}. One price per account. Two plans. Every plan posts to X, LinkedIn, Instagram, TikTok, YouTube, Facebook, Threads, Bluesky and Pinterest, with unlimited posts, the API, MCP and CLI. Yearly billing is 2 months free.</p>
   <table>
     <thead><tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>Connected accounts</th><th>API requests / hour</th></tr></thead>

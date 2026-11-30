@@ -19,7 +19,7 @@ const copy = {
     titleAfter: ".",
     breakBeforeMid: false,
     clarifier:
-      "Simple on purpose. Fair and transparent pricing — start free, no card needed, with\u00A0human\u00A0support.",
+      "Every plan, free included, comes with the REST API, MCP and CLI, so Claude, ChatGPT or your own code can post for you. Start free, no card needed, with\u00A0human\u00A0support.",
   },
   agent: {
     titleBefore: "Post to all your social media accounts from ",
@@ -28,7 +28,7 @@ const copy = {
     titleAfter: ".",
     breakBeforeMid: false,
     clarifier:
-      "Plan, generate, review, and schedule with your AI agents. Simple by design, fair pricing, with human support.",
+      "Plan, generate, review, and schedule with your AI agents. The REST API, MCP and CLI come with every plan, free included, with human support.",
   },
 } as const;
 
