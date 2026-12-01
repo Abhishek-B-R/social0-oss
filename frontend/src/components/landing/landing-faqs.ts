@@ -26,6 +26,13 @@ export const landingFaqs: LandingFaq[] = [
     agent: true,
   },
   {
+    question:
+      "Why pay for Social0 when my agent could use a free tool router or call the platform APIs directly?",
+    answer:
+      "The API call is the easy part. Each network needs its own approved app, OAuth that keeps working, and its own rules for media and posting. Social0 already has those apps and posts to nine networks with scheduling, queues, one-click retry when a platform fails, analytics, and a comments and DMs inbox where the network allows it, all behind one REST API, MCP server, and CLI. Free covers 3 accounts and 10 posts, so you can try it before paying.",
+    agent: true,
+  },
+  {
     question: "Why switch from Buffer or Hootsuite?",
     answer:
       "Same job — post everywhere — without the enterprise bloat or $75–$200/month price tag. Social0 focuses on what you actually use: connect accounts, write once, publish or schedule across all your platforms fast. You also get REST API, MCP, and CLI on every plan (including Free), plus human support from Abhishek (the founder) instead of a ticket queue.",

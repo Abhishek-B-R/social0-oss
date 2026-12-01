@@ -1,7 +1,7 @@
 {
   "name": "Social0 FAQ",
   "url": "https://social0.app/#faq",
-  "updated": "2026-11-30T12:12:30.029Z",
+  "updated": "2026-12-01T04:58:37.493Z",
   "faqs": [
     {
       "question": "Does Social0 work with AI agents?",
@@ -14,6 +14,10 @@
     {
       "question": "Does Social0 have an API and CLI?",
       "answer": "Yes. REST API at api.social0.app/v1 (works great from Postman), MCP at mcp.social0.app/mcp, and npm install -g social0 for the CLI. Create API keys in Dashboard → Developer."
+    },
+    {
+      "question": "Why pay for Social0 when my agent could use a free tool router or call the platform APIs directly?",
+      "answer": "The API call is the easy part. Each network needs its own approved app, OAuth that keeps working, and its own rules for media and posting. Social0 already has those apps and posts to nine networks with scheduling, queues, one-click retry when a platform fails, analytics, and a comments and DMs inbox where the network allows it, all behind one REST API, MCP server, and CLI. Free covers 3 accounts and 10 posts, so you can try it before paying."
     },
     {
       "question": "What platforms does Social0 support?",
