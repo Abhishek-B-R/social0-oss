@@ -19,6 +19,7 @@ export const howToScheduleFacebookPosts: BlogPost = {
   excerpt:
     "Facebook scheduling depends on what you're posting from. Pages get the full scheduler in Meta Business Suite; profiles and groups get much less. Here is each case, the limits, and when a scheduler that also covers Instagram and the rest makes sense.",
   datePublished: "2026-11-26",
+  dateModified: "2026-12-02",
   readingMinutes: 6,
   body: [
     {
@@ -116,7 +117,7 @@ export const howToScheduleFacebookPosts: BlogPost = {
     {
       question: "How far in advance can I schedule a Facebook post?",
       answer:
-        "It has changed over time; guides cite 29 to 75 days. Check the date picker in Meta Business Suite for your account.",
+        "Between 20 minutes and 29 days ahead for a Page, according to Meta's help page.",
     },
     {
       question: "Can I schedule Facebook and Instagram at the same time?",
@@ -130,6 +131,7 @@ export const howToScheduleFacebookPosts: BlogPost = {
     { href: "/free-tools/link-preview-checker", label: "Link preview checker" },
   ],
   relatedSlugs: [
+    "how-to-see-scheduled-posts-on-facebook",
     "how-to-schedule-instagram-posts",
     "managing-multiple-social-accounts",
     "how-to-schedule-pinterest-pins",

@@ -37,9 +37,17 @@ import { makeSocialMediaAutomation } from "./blog-posts/make-social-media-automa
 import { zapierSocialMediaAutomation } from "./blog-posts/zapier-social-media-automation";
 import { howToSchedulePinterestPins } from "./blog-posts/how-to-schedule-pinterest-pins";
 import { howToScheduleFacebookPosts } from "./blog-posts/how-to-schedule-facebook-posts";
+import { howToSeeScheduledPostsOnLinkedin } from "./blog-posts/how-to-see-scheduled-posts-on-linkedin";
+import { howToSeeScheduledPostsOnFacebook } from "./blog-posts/how-to-see-scheduled-posts-on-facebook";
+import { canYouScheduleInstagramStories } from "./blog-posts/can-you-schedule-instagram-stories";
+import { howToAutomateInstagramPosts } from "./blog-posts/how-to-automate-instagram-posts";
 
 /** Newest first. The index page and sitemap both read this order. */
 export const BLOG_POSTS: BlogPost[] = [
+  howToAutomateInstagramPosts,
+  canYouScheduleInstagramStories,
+  howToSeeScheduledPostsOnFacebook,
+  howToSeeScheduledPostsOnLinkedin,
   howToSchedulePinterestPins,
   howToScheduleFacebookPosts,
   makeSocialMediaAutomation,

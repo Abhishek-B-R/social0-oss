@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T04:58:37.493Z",
+  "generatedAt": "2026-12-02T12:46:59.504Z",
   "static": {
     "/": {
       "title": "Social0: Social Media Scheduler and API for AI Agents",
@@ -613,6 +613,30 @@
     }
   },
   "blog": {
+    "can-you-schedule-instagram-stories": {
+      "title": "Can You Schedule Instagram Stories? Yes, Here's How (2026)",
+      "description": "The Instagram app can't schedule Stories, but Meta Business Suite can, on desktop, with links, stickers and up to 10 photos or videos. Steps, limits and the API route.",
+      "datePublished": "2026-12-02",
+      "dateModified": "2026-12-02"
+    },
+    "how-to-automate-instagram-posts": {
+      "title": "How to Automate Instagram Posts Safely (2026 Guide)",
+      "description": "Automate Instagram posts without risking your account: native scheduling, Meta Business Suite, schedulers on the official API, bulk uploads, AI agents and the 100-posts-a-day API limit.",
+      "datePublished": "2026-12-02",
+      "dateModified": "2026-12-02"
+    },
+    "how-to-see-scheduled-posts-on-facebook": {
+      "title": "How to See Scheduled Posts on Facebook (Meta Business Suite)",
+      "description": "Find scheduled Facebook Page posts in Meta Business Suite's Planner or Content tab, then edit, reschedule, move to drafts or delete them. Steps from Meta's help pages.",
+      "datePublished": "2026-12-02",
+      "dateModified": "2026-12-02"
+    },
+    "how-to-see-scheduled-posts-on-linkedin": {
+      "title": "How to See Scheduled Posts on LinkedIn (Profile and Page)",
+      "description": "Find your scheduled LinkedIn posts on desktop or the app, for your profile or a company Page, then edit, reschedule or delete them. Steps from LinkedIn's help pages.",
+      "datePublished": "2026-12-02",
+      "dateModified": "2026-12-02"
+    },
     "how-to-schedule-bluesky-posts": {
       "title": "Can You Schedule Posts on Bluesky? How to Do It (2026)",
       "description": "Bluesky has drafts but no built-in scheduler. How to schedule Bluesky posts with an app password, keep it safe, schedule threads, and post alongside X and Threads.",
@@ -623,7 +647,7 @@
       "title": "How to Schedule Facebook Posts (Pages, Profiles and Groups)",
       "description": "Schedule Facebook posts and Reels for a Page with Meta Business Suite, what works for profiles and groups, how far ahead you can go, and scheduling with Instagram.",
       "datePublished": "2026-11-26",
-      "dateModified": "2026-11-26"
+      "dateModified": "2026-12-02"
     },
     "how-to-schedule-instagram-posts": {
       "title": "How to Schedule Instagram Posts, Reels and Stories (2026)",

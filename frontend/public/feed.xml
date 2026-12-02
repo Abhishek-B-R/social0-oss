@@ -6,7 +6,35 @@
     <atom:link href="https://social0.app/feed.xml" rel="self" type="application/rss+xml" />
     <description>Platform specs, publishing strategy, and AI agent workflows for multi-platform social media publishing.</description>
     <language>en</language>
-    <lastBuildDate>Thu, 26 Nov 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Wed, 02 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Can You Schedule Instagram Stories? Yes, Here's How (2026)</title>
+      <link>https://social0.app/blog/can-you-schedule-instagram-stories</link>
+      <guid isPermaLink="true">https://social0.app/blog/can-you-schedule-instagram-stories</guid>
+      <description>The Instagram app can't schedule Stories, but Meta Business Suite can, on desktop, with links, stickers and up to 10 photos or videos. Steps, limits and the API route.</description>
+      <pubDate>Wed, 02 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>How to Automate Instagram Posts Safely (2026 Guide)</title>
+      <link>https://social0.app/blog/how-to-automate-instagram-posts</link>
+      <guid isPermaLink="true">https://social0.app/blog/how-to-automate-instagram-posts</guid>
+      <description>Automate Instagram posts without risking your account: native scheduling, Meta Business Suite, schedulers on the official API, bulk uploads, AI agents and the 100-posts-a-day API limit.</description>
+      <pubDate>Wed, 02 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>How to See Scheduled Posts on Facebook (Meta Business Suite)</title>
+      <link>https://social0.app/blog/how-to-see-scheduled-posts-on-facebook</link>
+      <guid isPermaLink="true">https://social0.app/blog/how-to-see-scheduled-posts-on-facebook</guid>
+      <description>Find scheduled Facebook Page posts in Meta Business Suite's Planner or Content tab, then edit, reschedule, move to drafts or delete them. Steps from Meta's help pages.</description>
+      <pubDate>Wed, 02 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>How to See Scheduled Posts on LinkedIn (Profile and Page)</title>
+      <link>https://social0.app/blog/how-to-see-scheduled-posts-on-linkedin</link>
+      <guid isPermaLink="true">https://social0.app/blog/how-to-see-scheduled-posts-on-linkedin</guid>
+      <description>Find your scheduled LinkedIn posts on desktop or the app, for your profile or a company Page, then edit, reschedule or delete them. Steps from LinkedIn's help pages.</description>
+      <pubDate>Wed, 02 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
     <item>
       <title>Can You Schedule Posts on Bluesky? How to Do It (2026)</title>
       <link>https://social0.app/blog/how-to-schedule-bluesky-posts</link>

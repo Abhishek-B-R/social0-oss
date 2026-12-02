@@ -191,6 +191,7 @@ export const howToScheduleLinkedinPosts: BlogPost = {
     { href: "/free-tools/linkedin-text-formatter", label: "LinkedIn text formatter" },
   ],
   relatedSlugs: [
+    "how-to-see-scheduled-posts-on-linkedin",
     "linkedin-algorithm-guide",
     "how-to-schedule-threads-posts",
     "best-time-to-post-on-social-media",

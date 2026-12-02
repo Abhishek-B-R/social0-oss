@@ -183,6 +183,7 @@ export const howToScheduleInstagramPosts: BlogPost = {
     { href: "/free-tools/instagram-grid-maker", label: "Instagram grid maker" },
   ],
   relatedSlugs: [
+    "can-you-schedule-instagram-stories",
     "instagram-algorithm-guide",
     "instagram-hashtag-limit",
     "how-to-schedule-tiktok-posts",

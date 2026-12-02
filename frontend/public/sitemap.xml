@@ -461,6 +461,30 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://social0.app/blog/can-you-schedule-instagram-stories</loc>
+    <lastmod>2026-12-02T00:00:00.000Z</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://social0.app/blog/how-to-automate-instagram-posts</loc>
+    <lastmod>2026-12-02T00:00:00.000Z</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://social0.app/blog/how-to-see-scheduled-posts-on-facebook</loc>
+    <lastmod>2026-12-02T00:00:00.000Z</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://social0.app/blog/how-to-see-scheduled-posts-on-linkedin</loc>
+    <lastmod>2026-12-02T00:00:00.000Z</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://social0.app/blog/how-to-schedule-bluesky-posts</loc>
     <lastmod>2026-11-26T00:00:00.000Z</lastmod>
     <changefreq>monthly</changefreq>
@@ -468,7 +492,7 @@
   </url>
   <url>
     <loc>https://social0.app/blog/how-to-schedule-facebook-posts</loc>
-    <lastmod>2026-11-26T00:00:00.000Z</lastmod>
+    <lastmod>2026-12-02T00:00:00.000Z</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
