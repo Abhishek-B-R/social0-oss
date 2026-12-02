@@ -206,6 +206,7 @@ const LinkedInFormatterPage = lazy(() => import("@/features/marketing/pages/Link
 const ImageResizerPage = lazy(() => import("@/features/marketing/pages/ImageResizerPage"));
 const ImageSplitterPage = lazy(() => import("@/features/marketing/pages/ImageSplitterPage"));
 const ThreadMakerPage = lazy(() => import("@/features/marketing/pages/ThreadMakerPage"));
+const MultiPosterPage = lazy(() => import("@/features/marketing/pages/MultiPosterPage"));
 const MemeMakerPage = lazy(() => import("@/features/marketing/pages/MemeMakerPage"));
 const MemeEditorPage = lazy(() => import("@/features/marketing/pages/MemeEditorPage"));
 const VideoResizerPage = lazy(() => import("@/features/marketing/pages/VideoResizerPage"));
@@ -542,6 +543,46 @@ function AppRoutes() {
           element={
             <Lazy>
               <MemeEditorPage />
+            </Lazy>
+          }
+        />
+        <Route
+          path="free-tools/social-media-poster"
+          element={
+            <Lazy>
+              <MultiPosterPage slug="social-media-poster" keywords={["post to all social media at once", "post to all social media at once free", "app to post to all social media", "social media poster", "cross post to all social media"]} />
+            </Lazy>
+          }
+        />
+        <Route
+          path="free-tools/youtube-video-uploader"
+          element={
+            <Lazy>
+              <MultiPosterPage slug="youtube-video-uploader" focus="youtube" keywords={["free youtube uploader", "youtube video uploader free", "youtube uploader software", "schedule youtube videos free", "youtube video scheduler"]} />
+            </Lazy>
+          }
+        />
+        <Route
+          path="free-tools/instagram-post-scheduler"
+          element={
+            <Lazy>
+              <MultiPosterPage slug="instagram-post-scheduler" focus="instagram" keywords={["free instagram scheduler", "instagram post scheduler", "schedule instagram posts free", "instagram scheduler free"]} />
+            </Lazy>
+          }
+        />
+        <Route
+          path="free-tools/tweet-scheduler"
+          element={
+            <Lazy>
+              <MultiPosterPage slug="tweet-scheduler" focus="twitter_x" keywords={["tweet scheduler", "tweet scheduler free", "schedule tweets free", "twitter scheduler", "x post scheduler"]} />
+            </Lazy>
+          }
+        />
+        <Route
+          path="free-tools/instagram-reel-scheduler"
+          element={
+            <Lazy>
+              <MultiPosterPage slug="instagram-reel-scheduler" focus="instagram" keywords={["instagram reel scheduler", "schedule instagram reels", "schedule reels free", "reels scheduler"]} />
             </Lazy>
           }
         />

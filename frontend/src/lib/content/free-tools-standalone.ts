@@ -325,7 +325,194 @@ export const LINK_PREVIEW: StandaloneTool = {
   ],
 };
 
-export const STANDALONE_TOOLS: StandaloneTool[] = [LINKEDIN_FORMATTER, THREAD_MAKER, MEME_VIDEO, MEME_IMAGE, VIDEO_RESIZER, LINK_PREVIEW, INSTAGRAM_GRID, INSTAGRAM_CAROUSEL];
+const FREE_PLAN = "The free plan connects 3 accounts and publishes 10 posts in total; paid plans are unlimited.";
+
+export const SOCIAL_MEDIA_POSTER: StandaloneTool = {
+  slug: "social-media-poster",
+  name: "Post to All Social Media at Once",
+  metaTitle: "Post to All Social Media at Once: Free Multi-Poster | Social0",
+  metaDescription:
+    "Write one post and check it against X, LinkedIn, Instagram, Facebook, Threads, TikTok, YouTube, Pinterest and Bluesky as you type, then post it everywhere free.",
+  intro:
+    "Write your post once and see right away which of the 9 networks it fits: X's 280 characters, Bluesky's 300, Threads' 500 and the rest. When it fits, press Post and Social0 publishes it to every network you picked, now or on a schedule.",
+  howTo: [
+    "Write or paste your post. Each network's tile turns red if it's too long there.",
+    "Tap a tile to leave that network out, or shorten the post until everything fits.",
+    "Press Post. Social0 opens the post as a draft; connect your accounts once and publish or schedule it.",
+  ],
+  notes: [
+    "Limits: X 280, Bluesky 300, Threads 500, Pinterest 500, Instagram 2,200, LinkedIn 3,000, TikTok 4,000, YouTube 5,000, Facebook 63,206.",
+    "Instagram, TikTok and YouTube need a photo or video; add it in Social0 before you post.",
+    FREE_PLAN,
+  ],
+  faq: [
+    {
+      question: "How do I post to all social media at once?",
+      answer:
+        "Use a scheduler that connects to every network. Write the post here, check it fits everywhere, then press Post: Social0 publishes it to X, LinkedIn, Instagram, Facebook, Threads, TikTok, YouTube, Pinterest and Bluesky in one go.",
+    },
+    {
+      question: "Is it free?",
+      answer: "The checker is free with no signup. Posting uses Social0's free plan: 3 connected accounts and 10 posts, no card.",
+    },
+    {
+      question: "What if my post is too long for X?",
+      answer:
+        "Shorten it, leave X out, or paste it into the free thread maker to split it into a thread. Social0 can post the thread to X while the full post goes to the other networks.",
+    },
+    {
+      question: "Can I post from ChatGPT or Claude?",
+      answer: "Yes. Social0 has an MCP server for ChatGPT and Claude, a CLI and a REST API, all on the free plan.",
+    },
+  ],
+};
+
+export const YOUTUBE_UPLOADER: StandaloneTool = {
+  slug: "youtube-video-uploader",
+  name: "Free YouTube Video Uploader",
+  metaTitle: "Free YouTube Video Uploader and Scheduler | Social0",
+  metaDescription:
+    "Upload and schedule YouTube videos and Shorts free, and post the same clip to TikTok, Instagram Reels and 6 more networks. Check the description length first.",
+  intro:
+    "Write your YouTube description here and check it against the 5,000-character limit, plus every other network you want the clip on. Then press Post: Social0 uploads the video to YouTube, now or at a scheduled time, and to TikTok and Instagram Reels too if you like.",
+  howTo: [
+    "Write the description. YouTube shows roughly the first 150 characters above \"…more\", so lead with the point.",
+    "Leave on the networks you want the clip on: Shorts work well on TikTok and Instagram Reels too.",
+    "Press Post, add your video in Social0, and publish or schedule it.",
+  ],
+  notes: [
+    "YouTube titles are limited to 100 characters, descriptions to 5,000.",
+    "Social0 uploads videos up to 5 minutes and 256 MB; vertical videos up to 3 minutes go out as Shorts.",
+    FREE_PLAN,
+  ],
+  faq: [
+    {
+      question: "Can I schedule a YouTube video for free?",
+      answer:
+        "Yes. YouTube Studio can schedule uploads, and Social0's free plan schedules YouTube alongside TikTok, Instagram and 6 more networks from one place.",
+    },
+    {
+      question: "Can I upload one video to YouTube, TikTok and Instagram at once?",
+      answer: "Yes. Add the clip once in Social0 and pick YouTube, TikTok and Instagram; each gets its own caption if you want.",
+    },
+    {
+      question: "Does Social0 post YouTube Shorts?",
+      answer: "Yes. Vertical videos up to 3 minutes are published as Shorts.",
+    },
+  ],
+};
+
+export const INSTAGRAM_POST_SCHEDULER: StandaloneTool = {
+  slug: "instagram-post-scheduler",
+  name: "Free Instagram Post Scheduler",
+  metaTitle: "Free Instagram Post Scheduler: Check and Schedule Posts | Social0",
+  metaDescription:
+    "Check your Instagram caption against the 2,200-character limit, then schedule the post free, with the same post going to Facebook, Threads and 6 more networks.",
+  intro:
+    "Write your caption, check it fits Instagram's 2,200 characters and every other network you post to, then schedule it. Social0 publishes Instagram feed posts, carousels and Reels on time through Instagram's official API.",
+  howTo: [
+    "Write the caption. The first line or two is all people see before \"…more\".",
+    "Keep Facebook and Threads on to cross-post, or tap them off.",
+    "Press Post, add your photos or video in Social0, then pick a time.",
+  ],
+  notes: [
+    "Instagram allows 2,200 characters and, since December 2025, 5 hashtags per post.",
+    "Needs an Instagram professional account (business or creator); switching is free.",
+    "Social0 doesn't post Stories yet; Meta Business Suite can schedule those.",
+    FREE_PLAN,
+  ],
+  faq: [
+    {
+      question: "Can I schedule Instagram posts for free?",
+      answer: "Yes. The Instagram app and Meta Business Suite are free, and Social0's free plan schedules Instagram with 8 other networks.",
+    },
+    {
+      question: "Can I schedule carousels?",
+      answer: "Yes. Add the slides in order to one post in Social0.",
+    },
+    {
+      question: "Is scheduling safe for my account?",
+      answer: "Yes. Social0 uses Instagram's official API and Meta's login; it never asks for your password.",
+    },
+  ],
+};
+
+export const TWEET_SCHEDULER: StandaloneTool = {
+  slug: "tweet-scheduler",
+  name: "Free Tweet Scheduler",
+  metaTitle: "Free Tweet Scheduler: Check and Schedule X Posts | Social0",
+  metaDescription:
+    "Count your tweet the way X does (links 23, emoji 2), then schedule it free, with the same post going to Threads, Bluesky, LinkedIn and more.",
+  intro:
+    "X counts characters its own way: every link is 23 and emoji count 2. This checks your tweet with the same rules, shows whether it also fits Threads, Bluesky and the other networks, and schedules it from Social0's free plan.",
+  howTo: [
+    "Write the tweet. The X tile shows the count the way X counts it.",
+    "Too long? Split it with the thread maker, or leave X out.",
+    "Press Post, then publish now or pick a time in Social0.",
+  ],
+  notes: [
+    "Free X accounts get 280 characters; Premium gets 25,000, with the timeline showing the first 280.",
+    "Threads (500) and Bluesky (300) usually fit a tweet as it is.",
+    FREE_PLAN,
+  ],
+  faq: [
+    {
+      question: "How do I schedule a tweet?",
+      answer:
+        "On x.com, write the post and click the schedule icon under the text box. To schedule X with Threads, Bluesky and LinkedIn at once, write it here and press Post.",
+    },
+    {
+      question: "Can I schedule a thread?",
+      answer: "Yes. Use the free thread maker to split long text, then send the whole thread to Social0 to schedule.",
+    },
+    {
+      question: "Is the tweet scheduler free?",
+      answer: "Yes. The checker needs no signup, and Social0's free plan schedules posts to 3 connected accounts.",
+    },
+  ],
+};
+
+export const REEL_SCHEDULER: StandaloneTool = {
+  slug: "instagram-reel-scheduler",
+  name: "Free Instagram Reel Scheduler",
+  metaTitle: "Free Instagram Reel Scheduler: Post Reels, TikTok and Shorts | Social0",
+  metaDescription:
+    "Schedule Instagram Reels free and send the same clip to TikTok and YouTube Shorts. Check the caption against every network's limit first.",
+  intro:
+    "Write the caption for your Reel and check it against Instagram, TikTok, YouTube and every other network at once. Then schedule the Reel in Social0, and post the same clip as a TikTok and a YouTube Short in the same step.",
+  howTo: [
+    "Write the caption. Only the first lines show over the video.",
+    "Keep TikTok and YouTube on to post the clip there too.",
+    "Press Post, add the video in Social0, and schedule it.",
+  ],
+  notes: [
+    "Reels longer than 3 minutes publish, but Instagram doesn't show them to new audiences as much.",
+    "Use 9:16 vertical video at 1080 x 1920 for Reels, TikTok and Shorts.",
+    FREE_PLAN,
+  ],
+  faq: [
+    {
+      question: "Can you schedule Instagram Reels?",
+      answer: "Yes, in the Instagram app (More options → Schedule), in Meta Business Suite, or in Social0 with TikTok and YouTube Shorts at the same time.",
+    },
+    {
+      question: "Can I post one video to Reels, TikTok and Shorts?",
+      answer: "Yes. Add it once in Social0, pick the three networks, and give each its own caption if you like.",
+    },
+    {
+      question: "Do scheduled Reels get less reach?",
+      answer: "There's no public evidence of that. Reach depends on how people respond once it's live.",
+    },
+  ],
+};
+
+export const MULTI_POSTER_SAMPLE = `We just shipped our free plan: connect 3 accounts and post to X, LinkedIn, Instagram and 6 more networks from one box.
+
+No card. No trial clock.
+
+Write once, check each network's limit, press post.`;
+
+export const STANDALONE_TOOLS: StandaloneTool[] = [LINKEDIN_FORMATTER, THREAD_MAKER, MEME_VIDEO, MEME_IMAGE, VIDEO_RESIZER, LINK_PREVIEW, INSTAGRAM_GRID, INSTAGRAM_CAROUSEL, SOCIAL_MEDIA_POSTER, YOUTUBE_UPLOADER, INSTAGRAM_POST_SCHEDULER, TWEET_SCHEDULER, REEL_SCHEDULER];
 
 export const FORMATTER_SAMPLE = `𝗠𝗼𝘀𝘁 𝗳𝗼𝘂𝗻𝗱𝗲𝗿𝘀 𝗽𝗼𝘀𝘁 𝘁𝗼𝗼 𝗹𝗶𝘁𝘁𝗹𝗲.
 

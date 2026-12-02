@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T12:46:59.504Z",
+  "generatedAt": "2026-12-02T13:12:12.739Z",
   "static": {
     "/": {
       "title": "Social0: Social Media Scheduler and API for AI Agents",
@@ -118,6 +118,26 @@
     "/free-tools/link-preview-checker": {
       "title": "Link Preview Checker: See Your Card on X, LinkedIn, Facebook (Free) | Social0",
       "description": "Paste a link to see how its preview card looks on X, LinkedIn, Facebook, Bluesky and Threads, and what to fix in your og:image, title and tags. Free Open Graph checker."
+    },
+    "/free-tools/social-media-poster": {
+      "title": "Post to All Social Media at Once: Free Multi-Poster | Social0",
+      "description": "Write one post and check it against X, LinkedIn, Instagram, Facebook, Threads, TikTok, YouTube, Pinterest and Bluesky as you type, then post it everywhere free."
+    },
+    "/free-tools/youtube-video-uploader": {
+      "title": "Free YouTube Video Uploader and Scheduler | Social0",
+      "description": "Upload and schedule YouTube videos and Shorts free, and post the same clip to TikTok, Instagram Reels and 6 more networks. Check the description length first."
+    },
+    "/free-tools/instagram-post-scheduler": {
+      "title": "Free Instagram Post Scheduler: Check and Schedule Posts | Social0",
+      "description": "Check your Instagram caption against the 2,200-character limit, then schedule the post free, with the same post going to Facebook, Threads and 6 more networks."
+    },
+    "/free-tools/tweet-scheduler": {
+      "title": "Free Tweet Scheduler: Check and Schedule X Posts | Social0",
+      "description": "Count your tweet the way X does (links 23, emoji 2), then schedule it free, with the same post going to Threads, Bluesky, LinkedIn and more."
+    },
+    "/free-tools/instagram-reel-scheduler": {
+      "title": "Free Instagram Reel Scheduler: Post Reels, TikTok and Shorts | Social0",
+      "description": "Schedule Instagram Reels free and send the same clip to TikTok and YouTube Shorts. Check the caption against every network's limit first."
     },
     "/free-tools/image-resizer": {
       "title": "Social Media Image Resizer: Every Platform Size (Free) | Social0",
