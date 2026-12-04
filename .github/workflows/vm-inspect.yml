@@ -1,0 +1,29 @@
+name: Inspect API VM (read-only)
+
+# Manual, read-only: prints how traffic reaches the API (proxy, ports, PM2) so
+# deploy changes can be planned without SSH access. Changes nothing.
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: root
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          script: |
+            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+            echo "== listening ports =="; ss -ltnp | awk 'NR==1 || /:(80|443|300[0-9]|8080)\b/'
+            echo "== proxies =="; for b in nginx caddy cloudflared traefik haproxy; do command -v $b >/dev/null && echo "$b: $(command -v $b) $(systemctl is-active $b 2>/dev/null)"; done
+            echo "== nginx sites mentioning social0 / 3001 =="
+            if command -v nginx >/dev/null; then nginx -T 2>/dev/null | grep -v -iE 'ssl_certificate_key|password|secret' | awk '/server_name|listen|proxy_pass|upstream|location|server \{|^\s*server [0-9a-z.:]+;/' | grep -iE -B2 -A6 'social0|3001|upstream' | head -120; fi
+            echo "== caddy =="; [ -f /etc/caddy/Caddyfile ] && grep -v -iE 'secret|token|password' /etc/caddy/Caddyfile | head -80
+            echo "== cloudflared =="; ls /etc/cloudflared 2>/dev/null; [ -f /etc/cloudflared/config.yml ] && grep -v -iE 'credentials|secret|token' /etc/cloudflared/config.yml
+            echo "== social0 env (keys only) =="; cd ~/social0/backend && for f in .env server/.env; do [ -f $f ] && echo "$f: $(grep -oE '^(PORT|HOST)=.*' $f | tr '\n' ' ')"; done
+            echo "== pm2 =="; pm2 ls
