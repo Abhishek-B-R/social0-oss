@@ -11,10 +11,11 @@
 // The background worker's shutdown waits for active BullMQ jobs (a
 // publish-scheduled scan, a repost run), so it gets the same budget.
 //
-// The API is one fork-mode instance. PM2 cluster mode was tried (2026-12-04)
-// and its instances came up "online" without serving (502): PM2's cluster
-// loader doesn't run this ESM + tsx entry. Zero-downtime deploys need two fork
-// instances on different ports behind the reverse proxy instead.
+// The API runs as two fork-mode copies, social0-api (:3001) and social0-api-b
+// (:3002), both in nginx's `social0_api` upstream. The deploy restarts them one
+// at a time and nginx sends requests to whichever is up, so deploys don't take
+// the API offline. (PM2 cluster mode was tried 2026-12-04: its instances came up
+// "online" without serving, because its loader doesn't run this ESM + tsx entry.)
 //
 // X/TikTok/Bluesky publishes run in social0-publisher (src/publisher.ts) from a
 // Redis queue, so API restarts no longer cut them off; the API only falls back
@@ -25,22 +26,27 @@ const path = require("node:path");
 /** Must stay above SHUTDOWN_DEADLINE_MS in server/src/lib/graceful-shutdown.ts. */
 const KILL_TIMEOUT_MS = 150_000;
 
+/** One API copy. PORT here beats the .env value (dotenv doesn't override). */
+const api = (name, port) => ({
+  name,
+  cwd: path.join(__dirname, "server"),
+  // Run the source through tsx, like `npm start`: the tsc output keeps
+  // directory imports (e.g. ./db), which plain Node ESM refuses to load.
+  script: "src/index.ts",
+  interpreter: "node",
+  node_args: ["--import", "tsx"],
+  exec_mode: "fork",
+  instances: 1,
+  wait_ready: true,
+  listen_timeout: 60_000,
+  kill_timeout: KILL_TIMEOUT_MS,
+  env: { PORT: String(port) },
+});
+
 module.exports = {
   apps: [
-    {
-      name: "social0-api",
-      cwd: path.join(__dirname, "server"),
-      // Run the source through tsx, like `npm start`: the tsc output keeps
-      // directory imports (e.g. ./db), which plain Node ESM refuses to load.
-      script: "src/index.ts",
-      interpreter: "node",
-      node_args: ["--import", "tsx"],
-      exec_mode: "fork",
-      instances: 1,
-      wait_ready: true,
-      listen_timeout: 60_000,
-      kill_timeout: KILL_TIMEOUT_MS,
-    },
+    api("social0-api", 3001),
+    api("social0-api-b", 3002),
     {
       name: "social0-publisher",
       cwd: path.join(__dirname, "server"),
