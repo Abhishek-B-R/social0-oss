@@ -10,6 +10,8 @@ export const QUEUES = {
   MEDIA: "media",
   /** Billing sync / webhook follow-up (optional). */
   BILLING: "billing",
+  /** X / TikTok / Bluesky publishes, run by the `social0-publisher` process. */
+  SERVER_PUBLISH: "server-publish",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

@@ -6,6 +6,7 @@ import {
   getRedisUrl,
   createJobProgressStore,
   type JobProgressStore,
+  type PublishPlatformJob,
 } from "@social0/shared";
 import { createJobProgressPersistHooks } from "../lib/job-progress-persist.js";
 
@@ -16,6 +17,7 @@ declare module "fastify" {
     queues: {
       scheduler: Queue;
       token: Queue<{ sweep: true }>;
+      serverPublish: Queue<PublishPlatformJob>;
     };
   }
 }
@@ -44,6 +46,16 @@ async function queuePlugin(app: FastifyInstance) {
   const queues = {
     scheduler: new Queue(QUEUES.SCHEDULER, { connection, defaultJobOptions }),
     token: new Queue(QUEUES.TOKEN, { connection, defaultJobOptions }),
+    // One attempt: a publish isn't safe to blindly re-run (the platform may
+    // already have the post); the publish engine has its own retry rules.
+    serverPublish: new Queue<PublishPlatformJob>(QUEUES.SERVER_PUBLISH, {
+      connection,
+      defaultJobOptions: {
+        removeOnComplete: { count: 1000 },
+        removeOnFail: { count: 5000 },
+        attempts: 1,
+      },
+    }),
   };
 
   app.decorate("queues", queues);

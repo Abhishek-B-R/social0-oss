@@ -25,6 +25,8 @@ try {
   await app.listen({ port: env.PORT, host: env.HOST });
   const scheme = app.initialConfig.https ? "https" : "http";
   app.log.info(`API server listening on ${scheme}://${env.HOST}:${env.PORT}`);
+  // PM2 (wait_ready) holds the rolling reload until this instance can serve.
+  process.send?.("ready");
 } catch (err) {
   app.log.error(err);
   process.exit(1);

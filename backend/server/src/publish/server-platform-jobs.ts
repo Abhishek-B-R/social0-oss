@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PublishPlatformJob } from "@social0/shared";
 import { runPlatformJobOnServer } from "./process-platform-server.js";
+import { enqueueToPublisher } from "./server-publish-queue.js";
 
 /**
  * Platform publishes running inside this API process (X and TikTok by default,
@@ -33,7 +34,12 @@ export function startPlatformJobOnServer(
   logLabel: string,
 ): void {
   trackServerPublishJob(
-    runPlatformJobOnServer(app, job).catch((err) => {
+    (async () => {
+      // Prefer the durable queue (survives API restarts); run here if the
+      // publisher process isn't up.
+      if (await enqueueToPublisher(app, job)) return;
+      await runPlatformJobOnServer(app, job);
+    })().catch((err) => {
       console.error(logLabel, job.platform, err);
     }),
   );

@@ -11,13 +11,21 @@
 // The background worker's shutdown waits for active BullMQ jobs (a
 // publish-scheduled scan, a repost run), so it gets the same budget.
 //
-// Fork mode, one instance each: a reload stops the API before starting it
-// again, so it does not take requests while it drains.
+// The API runs 2 instances in cluster mode: `pm2 reload` restarts them one at a
+// time and waits for each new one to report ready (process.send("ready") in
+// src/index.ts), so the API keeps answering through a deploy. It used to be
+// one fork-mode instance that took no requests for the whole drain.
+// SOCIAL0_API_EXEC_MODE=fork is the deploy's fallback if cluster mode fails.
+//
+// X/TikTok/Bluesky publishes run in social0-publisher (src/publisher.ts) from a
+// Redis queue, so API restarts no longer cut them off; the API only falls back
+// to running them itself while the publisher is down.
 
 const path = require("node:path");
 
 /** Must stay above SHUTDOWN_DEADLINE_MS in server/src/lib/graceful-shutdown.ts. */
 const KILL_TIMEOUT_MS = 150_000;
+const apiCluster = process.env.SOCIAL0_API_EXEC_MODE !== "fork";
 
 module.exports = {
   apps: [
@@ -29,8 +37,22 @@ module.exports = {
       script: "src/index.ts",
       interpreter: "node",
       node_args: ["--import", "tsx"],
+      exec_mode: apiCluster ? "cluster" : "fork",
+      instances: apiCluster ? 2 : 1,
+      wait_ready: true,
+      listen_timeout: 60_000,
+      kill_timeout: KILL_TIMEOUT_MS,
+    },
+    {
+      name: "social0-publisher",
+      cwd: path.join(__dirname, "server"),
+      script: "src/publisher.ts",
+      interpreter: "node",
+      node_args: ["--import", "tsx"],
       exec_mode: "fork",
       instances: 1,
+      wait_ready: true,
+      listen_timeout: 60_000,
       kill_timeout: KILL_TIMEOUT_MS,
     },
     {
