@@ -11,11 +11,10 @@
 // The background worker's shutdown waits for active BullMQ jobs (a
 // publish-scheduled scan, a repost run), so it gets the same budget.
 //
-// The API runs 2 instances in cluster mode: `pm2 reload` restarts them one at a
-// time and waits for each new one to report ready (process.send("ready") in
-// src/index.ts), so the API keeps answering through a deploy. It used to be
-// one fork-mode instance that took no requests for the whole drain.
-// SOCIAL0_API_EXEC_MODE=fork is the deploy's fallback if cluster mode fails.
+// The API is one fork-mode instance. PM2 cluster mode was tried (2026-12-04)
+// and its instances came up "online" without serving (502): PM2's cluster
+// loader doesn't run this ESM + tsx entry. Zero-downtime deploys need two fork
+// instances on different ports behind the reverse proxy instead.
 //
 // X/TikTok/Bluesky publishes run in social0-publisher (src/publisher.ts) from a
 // Redis queue, so API restarts no longer cut them off; the API only falls back
@@ -25,7 +24,6 @@ const path = require("node:path");
 
 /** Must stay above SHUTDOWN_DEADLINE_MS in server/src/lib/graceful-shutdown.ts. */
 const KILL_TIMEOUT_MS = 150_000;
-const apiCluster = process.env.SOCIAL0_API_EXEC_MODE !== "fork";
 
 module.exports = {
   apps: [
@@ -37,8 +35,8 @@ module.exports = {
       script: "src/index.ts",
       interpreter: "node",
       node_args: ["--import", "tsx"],
-      exec_mode: apiCluster ? "cluster" : "fork",
-      instances: apiCluster ? 2 : 1,
+      exec_mode: "fork",
+      instances: 1,
       wait_ready: true,
       listen_timeout: 60_000,
       kill_timeout: KILL_TIMEOUT_MS,
