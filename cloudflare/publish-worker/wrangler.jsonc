@@ -6,11 +6,9 @@
   "observability": {
     "enabled": true,
   },
-  // Large YouTube chunks and Meta/Pinterest polling exceed the 30 s default;
-  // a CPU kill mid-upload left the delivery "publishing" until it read as interrupted.
-  "limits": {
-    "cpu_ms": 300000,
-  },
+  // TODO(after Workers Paid): add "limits": { "cpu_ms": 300000 }. The Free plan
+  // caps CPU per invocation and rejects this setting; a CPU kill mid-upload
+  // leaves the delivery "publishing" until it reads as interrupted.
   "alias": {
     "sharp": "./src/shims/sharp.ts",
   },
