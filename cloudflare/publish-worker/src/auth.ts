@@ -48,7 +48,8 @@ export function queueForPriority(priority: CfPublishPriority): string {
 export function isKnownConsumerQueue(queueName: string): boolean {
   return (
     queueName === CF_PUBLISH_QUEUES.NOW ||
-    queueName === CF_PUBLISH_QUEUES.SCHEDULED
+    queueName === CF_PUBLISH_QUEUES.SCHEDULED ||
+    queueName === CF_PUBLISH_QUEUES.DLQ
   );
 }
 

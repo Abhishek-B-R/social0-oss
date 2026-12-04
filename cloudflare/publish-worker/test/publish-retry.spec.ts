@@ -126,6 +126,25 @@ describe("queue consumer retries", () => {
     expect(mockRecord).not.toHaveBeenCalled();
   });
 
+  it("records dead-lettered jobs as failed with a reason instead of dropping them", async () => {
+    const msg = { body: JOB, attempts: 1, ack: vi.fn(), retry: vi.fn() };
+
+    await worker.queue!(
+      { queue: "social0-publish-dlq", messages: [msg] } as unknown as MessageBatch,
+      {} as Env
+    );
+
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(mockRecord).toHaveBeenCalledWith(
+      {},
+      JOB,
+      false,
+      expect.stringContaining("kept failing"),
+      { skipAuth: true },
+    );
+    expect(msg.ack).toHaveBeenCalledTimes(1);
+  });
+
   it("still acks a publish that failed for good", async () => {
     failsWith("HTTP 400");
     const msg = { body: JOB, attempts: 1, ack: vi.fn(), retry: vi.fn() };

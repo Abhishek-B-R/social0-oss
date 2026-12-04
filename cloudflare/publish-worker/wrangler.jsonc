@@ -49,6 +49,13 @@
         "max_concurrency": 10,
         "dead_letter_queue": "social0-publish-dlq",
       },
+      {
+        // Exhausted jobs: mark them failed with a reason (src/index.ts).
+        "queue": "social0-publish-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 3,
+      },
     ],
   },
 }

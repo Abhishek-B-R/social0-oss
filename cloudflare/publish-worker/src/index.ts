@@ -162,6 +162,27 @@ export default {
       return;
     }
 
+    if (batch.queue === CF_PUBLISH_QUEUES.DLQ) {
+      // Jobs that used up every retry. Nothing read this queue, so their posts
+      // sat until the stuck sweep called them "interrupted" with no reason.
+      for (const message of batch.messages) {
+        const job = message.body as PublishPlatformJob;
+        try {
+          await recordPlatformResult(
+            env,
+            job,
+            false,
+            `Publishing to ${job.platform} kept failing after several tries. Check the post on ${job.platform} before retrying.`,
+            { skipAuth: true },
+          );
+        } catch (err) {
+          console.error("[publish-worker] dead-letter record failed", err);
+        }
+        message.ack();
+      }
+      return;
+    }
+
     for (const message of batch.messages) {
       const job = message.body as PublishPlatformJob;
       // One client for the whole message: the ownership check, progress
