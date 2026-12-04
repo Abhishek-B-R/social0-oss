@@ -109,6 +109,71 @@ function pick(...vals: Array<number | undefined>): number | undefined {
   return undefined;
 }
 
+/**
+ * API versions used by analytics reads: one place to bump. Graph v21.0 is the
+ * version the metric names below (post_media_view, views) were verified against;
+ * Meta auto-upgrades expired versions, so bump only after re-checking metrics.
+ */
+export const GRAPH_API_VERSION = "v21.0";
+export const LINKEDIN_API_VERSION = "202411";
+
+/** Dead-token result: rides the existing reconnect path (see platform-auth-errors.ts). */
+function expiredResult(platformLabel: string): PlatformFetchResult {
+  return scopeError([TOKEN_EXPIRED_MARKER], expiredTokenMessage(platformLabel));
+}
+
+type InsightRow = { name?: string; values?: Array<{ value?: number }> };
+
+/**
+ * Graph insights for several metrics. One invalid metric name fails the whole
+ * call ("... is not a valid insights metric"), so on that error only, retry
+ * each metric alone and report which ones failed. Any other error is returned
+ * for the caller to classify. Throws on a platform throttle.
+ */
+async function graphInsights(
+  platform: string,
+  baseUrl: string,
+  metricNames: string[],
+  accessToken: string,
+): Promise<{ rows: InsightRow[]; failed: string[]; err: GraphApiError | null; status: number }> {
+  const call = (metric: string) =>
+    jsonGet(
+      `${baseUrl}/insights?metric=${metric}&access_token=${encodeURIComponent(accessToken)}`,
+    );
+  const combined = await call(metricNames.join(","));
+  if (combined.ok) {
+    const rows = (combined.data as { data?: InsightRow[] })?.data ?? [];
+    return { rows, failed: [], err: null, status: combined.status };
+  }
+  const err = graphApiError(combined.data, "");
+  throwIfGraphRateLimited(platform, err, combined.status);
+  if (metricNames.length < 2 || !/valid insights metric/i.test(err.message)) {
+    return { rows: [], failed: [], err, status: combined.status };
+  }
+  const rows: InsightRow[] = [];
+  const failed: string[] = [];
+  for (const metric of metricNames) {
+    const one = await call(metric);
+    if (one.ok) {
+      rows.push(...((one.data as { data?: InsightRow[] })?.data ?? []));
+      continue;
+    }
+    const oneErr = graphApiError(one.data, "");
+    throwIfGraphRateLimited(platform, oneErr, one.status);
+    if (!/valid insights metric/i.test(oneErr.message)) {
+      return { rows, failed, err: oneErr, status: one.status };
+    }
+    failed.push(metric);
+  }
+  return { rows, failed, err: null, status: combined.status };
+}
+
+function partialInsightsNote(failed: string[]): string | undefined {
+  return failed.length
+    ? `Some insights are unavailable for this post (${failed.join(", ")}).`
+    : undefined;
+}
+
 function scopeError(
   missingScopes: string[],
   message: string,
@@ -423,7 +488,7 @@ async function facebookInsightsId(
   accessToken: string,
 ): Promise<string> {
   if (storedId.includes("_")) return storedId;
-  const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(storedId)}?fields=page_story_id&access_token=${encodeURIComponent(accessToken)}`;
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(storedId)}?fields=page_story_id&access_token=${encodeURIComponent(accessToken)}`;
   const { ok, data } = await jsonGet(url);
   const story = (data as { page_story_id?: string } | undefined)?.page_story_id;
   if (ok && story) return story;
@@ -439,13 +504,16 @@ async function fetchFacebook(
     input.accessToken,
   );
   const id = encodeURIComponent(insightId);
-  const base = `https://graph.facebook.com/v21.0/${id}`;
+  const base = `https://graph.facebook.com/${GRAPH_API_VERSION}/${id}`;
   const fieldsUrl = `${base}?fields=shares,likes.summary(true),comments.summary(true)&access_token=${encodeURIComponent(input.accessToken)}`;
   const fields = await jsonGet(fieldsUrl);
   const fieldsErr = fields.ok
     ? null
     : graphApiError(fields.data, "No Facebook metrics available.");
   if (fieldsErr) throwIfGraphRateLimited("facebook", fieldsErr, fields.status);
+  if (!fields.ok && isPlatformAuthError(fields.data, fields.status)) {
+    return expiredResult("Facebook");
+  }
   const metrics: MetricMap = {};
   if (fields.ok) {
     const d = fields.data as {
@@ -459,29 +527,33 @@ async function fetchFacebook(
   }
 
   // post_impressions* deprecated Nov 2025; use post_media_view (+ clicks when available).
-  const insightsUrl = `${base}/insights?metric=post_media_view,post_clicks&access_token=${encodeURIComponent(input.accessToken)}`;
-  const insights = await jsonGet(insightsUrl);
-  if (insights.ok) {
-    const rows = (insights.data as { data?: Array<{ name?: string; values?: Array<{ value?: number }> }> })
-      ?.data;
-    for (const row of rows ?? []) {
-      const v = num(row.values?.[0]?.value);
-      if (v == null) continue;
-      if (row.name === "post_media_view") {
-        metrics.impressions = v;
-        metrics.views = pick(metrics.views, v);
-      } else if (row.name === "post_clicks") {
-        metrics.clicks = v;
-      }
+  const insights = await graphInsights(
+    "facebook",
+    base,
+    ["post_media_view", "post_clicks"],
+    input.accessToken,
+  );
+  for (const row of insights.rows) {
+    const v = num(row.values?.[0]?.value);
+    if (v == null) continue;
+    if (row.name === "post_media_view") {
+      metrics.impressions = v;
+      metrics.views = pick(metrics.views, v);
+    } else if (row.name === "post_clicks") {
+      metrics.clicks = v;
     }
-  } else {
-    const insightsErr = graphApiError(insights.data, "");
-    throwIfGraphRateLimited("facebook", insightsErr, insights.status);
+  }
+  const note = partialInsightsNote(insights.failed);
+  if (insights.err) {
+    const insightsErr = insights.err;
     const msg = insightsErr.message;
-    // Invalid/deprecated metric names are not a missing-scope problem, and
-    // neither is a post deleted on Facebook (Graph code 100 / subcode 33 says
-    // "...cannot be loaded due to missing permissions..." for those too).
-    if (/valid insights metric/i.test(msg) || isGraphObjectGone(insightsErr)) {
+    if (isPlatformAuthError({ error: insightsErr }, insights.status)) {
+      return expiredResult("Facebook");
+    }
+    // A post deleted on Facebook (Graph code 100 / subcode 33 says
+    // "...cannot be loaded due to missing permissions..." for those too) is
+    // not a missing-scope problem.
+    if (isGraphObjectGone(insightsErr)) {
       // keep likes/comments/shares from the fields call
     } else if (isGraphPermissionError(insightsErr, /read_insights/i)) {
       // Still return engagement if we got likes/comments
@@ -500,20 +572,23 @@ async function fetchFacebook(
   if (!hasDefinedMetrics(metrics)) {
     return graphNoMetricsError(fieldsErr, "No Facebook metrics available.");
   }
-  return { status: "ok", metrics };
+  return note ? { status: "ok", metrics, error: note } : { status: "ok", metrics };
 }
 
 async function fetchInstagram(
   input: PlatformFetchInput,
 ): Promise<PlatformFetchResult> {
   const id = encodeURIComponent(input.platformPostId);
-  const base = `https://graph.instagram.com/v21.0/${id}`;
+  const base = `https://graph.instagram.com/${GRAPH_API_VERSION}/${id}`;
   const mediaUrl = `${base}?fields=like_count,comments_count,media_type,timestamp&access_token=${encodeURIComponent(input.accessToken)}`;
   const media = await jsonGet(mediaUrl);
   const mediaErr = media.ok
     ? null
     : graphApiError(media.data, "No Instagram metrics available.");
   if (mediaErr) throwIfGraphRateLimited("instagram", mediaErr, media.status);
+  if (!media.ok && isPlatformAuthError(media.data, media.status)) {
+    return expiredResult("Instagram");
+  }
   const metrics: MetricMap = {};
   if (media.ok) {
     const d = media.data as {
@@ -524,26 +599,27 @@ async function fetchInstagram(
     setMetric(metrics, "comments", num(d.comments_count));
   }
 
-  const insightsUrl = `${base}/insights?metric=views,reach,total_interactions,saved,shares&access_token=${encodeURIComponent(input.accessToken)}`;
-  const insights = await jsonGet(insightsUrl);
-  if (insights.ok) {
-    const rows = (insights.data as { data?: Array<{ name?: string; values?: Array<{ value?: number }> }> })
-      ?.data;
-    for (const row of rows ?? []) {
-      const v = num(row.values?.[0]?.value);
-      if (v == null) continue;
-      if (row.name === "views") metrics.views = v;
-      else if (row.name === "reach") metrics.reach = v;
-      else if (row.name === "saved") metrics.saves = v;
-      else if (row.name === "shares") metrics.shares = v;
-      else if (row.name === "total_interactions") {
-        // leave as engagement signal via components
-      }
-    }
-  } else {
-    const insightsErr = graphApiError(insights.data, "");
-    throwIfGraphRateLimited("instagram", insightsErr, insights.status);
+  const insights = await graphInsights(
+    "instagram",
+    base,
+    ["views", "reach", "saved", "shares"],
+    input.accessToken,
+  );
+  for (const row of insights.rows) {
+    const v = num(row.values?.[0]?.value);
+    if (v == null) continue;
+    if (row.name === "views") metrics.views = v;
+    else if (row.name === "reach") metrics.reach = v;
+    else if (row.name === "saved") metrics.saves = v;
+    else if (row.name === "shares") metrics.shares = v;
+  }
+  const note = partialInsightsNote(insights.failed);
+  if (insights.err) {
+    const insightsErr = insights.err;
     const msg = insightsErr.message;
+    if (isPlatformAuthError({ error: insightsErr }, insights.status)) {
+      return expiredResult("Instagram");
+    }
     if (
       !isGraphObjectGone(insightsErr) &&
       isGraphPermissionError(insightsErr, /manage_insights/i)
@@ -567,7 +643,7 @@ async function fetchInstagram(
   if (!hasDefinedMetrics(metrics)) {
     return graphNoMetricsError(mediaErr, "No Instagram metrics available.");
   }
-  return { status: "ok", metrics };
+  return note ? { status: "ok", metrics, error: note } : { status: "ok", metrics };
 }
 
 async function fetchThreads(
@@ -579,6 +655,7 @@ async function fetchThreads(
   if (!ok) {
     const gErr = graphApiError(data, "Threads insights failed");
     throwIfGraphRateLimited("threads", gErr, status);
+    if (isPlatformAuthError(data, status)) return expiredResult("Threads");
     if (isGraphObjectGone(gErr)) return errResult(GONE_POST_MESSAGE);
     if (isGraphPermissionError(gErr, /manage_insights/i)) {
       return scopeError(["threads_manage_insights"], gErr.message);
@@ -770,7 +847,11 @@ async function fetchTikTok(
   input: PlatformFetchInput,
 ): Promise<PlatformFetchResult> {
   const resolved = await resolveTikTokVideoId(input);
-  if ("error" in resolved) return errResult(resolved.error);
+  if ("error" in resolved) {
+    return isPlatformAuthError(resolved.error)
+      ? expiredResult("TikTok")
+      : errResult(resolved.error);
+  }
   if ("pending" in resolved) {
     return {
       metrics: {},
@@ -807,6 +888,7 @@ async function fetchTikTok(
   if (!isTikTokApiOk(data, res.ok)) {
     const msg = data.error?.message ?? "TikTok video.query failed";
     throwIfHttpRateLimited("tiktok", res.status, msg);
+    if (isPlatformAuthError(data, res.status)) return expiredResult("TikTok");
     if (/scope|permission|video\.list/i.test(msg) || data.error?.code === "scope_not_authorized") {
       return scopeError(["video.list"], msg);
     }
@@ -831,7 +913,12 @@ async function fetchPinterest(
   input: PlatformFetchInput,
 ): Promise<PlatformFetchResult> {
   const PINTEREST_MAX_MS = 90 * 24 * 60 * 60 * 1000;
-  const tz = input.timeZone ?? "UTC";
+  // Pinterest validates dates in UTC: the owner's zone (IST after midnight)
+  // would send a day that is still "in the future" there. Impressions, clicks
+  // and saves are therefore the last <=90 days, never lifetime; only
+  // reactions/comments are lifetime (the pin analytics API has no lifetime
+  // impressions; `pin_metrics` on the pin object was not verifiable).
+  const tz = "UTC";
   const nowKey = calendarDayKey(new Date(), tz);
   let end = input.until ?? new Date();
   if (calendarDayKey(end, tz) > nowKey) end = new Date();
@@ -858,6 +945,7 @@ async function fetchPinterest(
       (data as { error?: { message?: string } })?.error?.message ??
       `Pinterest analytics failed (${status})`;
     throwIfHttpRateLimited("pinterest", status, msg);
+    if (isPlatformAuthError(msg, status)) return expiredResult("Pinterest");
     return errResult(msg);
   }
   type PinterestAnalyticsBlock = {
@@ -892,7 +980,7 @@ async function fetchLinkedIn(
   const url = `https://api.linkedin.com/rest/socialActions/${encoded}`;
   const { ok, data, status } = await jsonGet(url, {
     Authorization: `Bearer ${input.accessToken}`,
-    "LinkedIn-Version": "202411",
+    "LinkedIn-Version": LINKEDIN_API_VERSION,
     "X-Restli-Protocol-Version": "2.0.0",
   });
   if (!ok) {
@@ -900,7 +988,9 @@ async function fetchLinkedIn(
       (data as { message?: string })?.message ??
       `LinkedIn socialActions failed (${status})`;
     throwIfHttpRateLimited("linkedin", status, msg);
-    if (/403|permission|SCOPE|unauthorized/i.test(msg) || status === 403) {
+    // A 401 is a dead token (reconnect), not a missing MDP product.
+    if (isPlatformAuthError(msg, status)) return expiredResult("LinkedIn");
+    if (/permission|SCOPE/i.test(msg) || status === 403) {
       return {
         metrics: {},
         status: "unsupported",

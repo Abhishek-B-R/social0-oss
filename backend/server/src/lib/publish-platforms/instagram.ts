@@ -17,10 +17,7 @@ export async function publishToInstagram(
   instagramOptions?: { coverImageUrl?: string; isTrialReel: boolean },
 ): Promise<PublishPlatformResult> {
   const igUserId = pub.platformUserId;
-  publishLog.info("🔍 Instagram publish attempt:", {
-    igUserId,
-    tokenPrefix: accessToken.substring(0, 30),
-  });
+  publishLog.info("🔍 Instagram publish attempt:", { igUserId });
   const caption = truncate(post.finalContent?.trim() ?? "", 2200);
   // Collection/carousel: up to 10 items in order, mixed images and videos
   const orderedMedia = post.mediaIds?.length
@@ -90,10 +87,11 @@ export async function publishToInstagram(
       }
     }
 
-    if (createdItems.length === 0) {
+    if (createdItems.length < orderedMedia.length) {
+      // Publishing the rest would post a carousel missing slides the user chose.
       return {
         status: "failed",
-        lastError: "Failed to upload carousel items",
+        lastError: `Instagram rejected ${orderedMedia.length - createdItems.length} of ${orderedMedia.length} carousel items. Nothing was posted.`,
         error: "Upload failed",
       };
     }
@@ -306,7 +304,9 @@ export async function publishToInstagram(
   if (videoUrl && images.length === 0) {
     // Poll container status for videos
     let retries = 0;
-    const maxRetries = 60; // 60 seconds max
+    // 8 min at 2 s: long Reels routinely take more than 2 min; the lease
+    // heartbeat keeps the run alive meanwhile.
+    const maxRetries = 240;
 
     publishLog.info("⏳ Starting video processing status polling...");
 
@@ -380,7 +380,7 @@ export async function publishToInstagram(
       publishLog.error(`❌ Video processing timeout after ${maxRetries} attempts (${maxRetries * 2}s)`,);
       return {
         status: "failed",
-        lastError: "Video processing timeout (120s). Try a shorter video.",
+        lastError: "Instagram was still processing the video after 8 minutes. Try a shorter or smaller video.",
         error: "Timeout",
       };
     }
@@ -446,9 +446,25 @@ export async function publishToInstagram(
       return { status: "failed", lastError: err, error: err };
     }
   } else {
-    // Images-only, non-carousel posts process quickly
-    publishLog.info("⏳ Waiting 3s for image processing...");
-    await new Promise((r) => setTimeout(r, 3000));
+    // Single image: usually ready in seconds, but large images aren't, and
+    // media_publish on an unfinished container fails with "media not ready".
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await sleep(attempt === 0 ? 1500 : 2000);
+      const statusRes = await fetch(
+        `https://graph.instagram.com/v21.0/${containerData.id}?fields=status_code`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) },
+      ).catch(() => null);
+      if (!statusRes?.ok) continue;
+      const statusData = (await statusRes.json().catch(() => ({}))) as {
+        status_code?: string;
+        error?: { message?: string };
+      };
+      if (statusData.status_code === "FINISHED") break;
+      if (statusData.status_code === "ERROR") {
+        const errorMsg = statusData.error?.message ?? "Instagram couldn't process this image";
+        return { status: "failed", lastError: errorMsg, error: "Processing error" };
+      }
+    }
   }
 
   // Step 3: Publish the container

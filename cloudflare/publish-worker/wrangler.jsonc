@@ -6,6 +6,11 @@
   "observability": {
     "enabled": true,
   },
+  // Large YouTube chunks and Meta/Pinterest polling exceed the 30 s default;
+  // a CPU kill mid-upload left the delivery "publishing" until it read as interrupted.
+  "limits": {
+    "cpu_ms": 300000,
+  },
   "alias": {
     "sharp": "./src/shims/sharp.ts",
   },

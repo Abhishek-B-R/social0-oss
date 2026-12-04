@@ -33,9 +33,24 @@ export type DmReplyInput = {
   accountHandle?: string | null;
 };
 
+/**
+ * `warning`: the attachment was delivered but the text part failed. That is a
+ * success (not a failure) so a retry cannot duplicate the attachment.
+ */
 export type DmReplyResult =
-  | { ok: true; messageId?: string }
+  | { ok: true; messageId?: string; warning?: string }
   | { ok: false; error: string };
+
+export function textFailedAfterMedia(
+  media: { messageId?: string },
+  textError: string,
+): DmReplyResult {
+  return {
+    ok: true,
+    messageId: media.messageId,
+    warning: `Attachment sent, but the text did not send (${textError}). Send the text again on its own.`,
+  };
+}
 
 function fail(message: string): DmReplyResult {
   return { ok: false, error: message };
@@ -113,7 +128,10 @@ async function replyGraphMessenger(
     const mediaResult = await postMessage({
       attachment: graphAttachment(input.mediaUrl!, input.mediaMimeType!),
     });
-    if (mediaResult.ok) return postMessage({ text: input.text.trim() });
+    if (mediaResult.ok) {
+      const textResult = await postMessage({ text: input.text.trim() });
+      return textResult.ok ? textResult : textFailedAfterMedia(mediaResult, textResult.error);
+    }
     // URL attachment failed - fall through to attachment_id retry.
   } else {
     const message: Record<string, unknown> = {};
@@ -145,7 +163,10 @@ async function replyGraphMessenger(
       attachment: { type, payload: { attachment_id: uploaded.id } },
     });
     if (retry.ok) {
-      if (hasText) return postMessage({ text: input.text.trim() });
+      if (hasText) {
+        const textResult = await postMessage({ text: input.text.trim() });
+        return textResult.ok ? textResult : textFailedAfterMedia(retry, textResult.error);
+      }
       return retry;
     }
     lastError = retry.error ?? lastError;
@@ -302,7 +323,10 @@ async function replyTikTok(input: DmReplyInput): Promise<DmReplyResult> {
       text: { body: caption },
     });
     if (!textSend.ok) {
-      return fail(tiktokBmErrorMessage(textSend.data, "TikTok send failed"));
+      const textError = tiktokBmErrorMessage(textSend.data, "TikTok send failed");
+      return imageMediaId
+        ? textFailedAfterMedia({ messageId: lastId }, textError)
+        : fail(textError);
     }
     lastId = tiktokBmSentMessageId(tiktokBmData(textSend.data)) ?? lastId;
   }

@@ -93,7 +93,9 @@ function invalid(reply: Parameters<typeof requireV1ApiKey>[1], error: z.ZodError
  */
 function mutationReply(
   reply: Parameters<typeof requireV1ApiKey>[1],
-  result: { ok: true; replyId?: string; messageId?: string } | { ok: false; error: string },
+  result:
+    | { ok: true; replyId?: string; messageId?: string; warning?: string }
+    | { ok: false; error: string },
 ) {
   if (!result.ok) {
     return reply.status(400).send(apiError("validation_error", result.error));
@@ -102,6 +104,7 @@ function mutationReply(
     ok: true as const,
     ...(result.replyId ? { reply_id: result.replyId } : {}),
     ...(result.messageId ? { message_id: result.messageId } : {}),
+    ...(result.warning ? { warning: result.warning } : {}),
   };
 }
 

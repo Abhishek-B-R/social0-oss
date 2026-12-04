@@ -80,26 +80,37 @@ async function uploadPinterestVideo(
 
   // Poll until Pinterest finishes processing the video
   const mediaId = registerData.media_id;
-  for (let i = 0; i < 24; i++) {
+  let lastStatus: string | undefined;
+  for (let i = 0; i < 48; i++) {
     await new Promise((r) => setTimeout(r, 5000));
-    const statusRes = await fetch(`${PINTEREST_API_BASE}/media/${mediaId}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    let statusRes: Response;
+    try {
+      statusRes = await fetch(`${PINTEREST_API_BASE}/media/${mediaId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      continue; // one dropped status read shouldn't fail an uploaded video
+    }
+    if (!statusRes.ok) continue;
     const statusData = (await statusRes.json().catch(() => ({}))) as {
       status?: string;
       message?: string;
     };
-    publishLog.info(`[Pinterest] video status (attempt ${i + 1}):`,
-      statusData.status,);
-    if (statusData.status === "succeeded") break;
-    if (statusData.status === "failed") {
+    lastStatus = statusData.status;
+    publishLog.info(`[Pinterest] video status (attempt ${i + 1}):`, lastStatus);
+    if (lastStatus === "succeeded") return mediaId;
+    if (lastStatus === "failed") {
       throw new Error(
         `Pinterest video processing failed: ${statusData.message ?? "unknown"}`,
       );
     }
   }
 
-  return mediaId;
+  // Creating the pin on unprocessed media fails or posts a broken pin.
+  throw new Error(
+    `Pinterest was still processing the video after 4 minutes (status: ${lastStatus ?? "unknown"}). Try again in a few minutes.`,
+  );
 }
 
 export async function publishToPinterest(

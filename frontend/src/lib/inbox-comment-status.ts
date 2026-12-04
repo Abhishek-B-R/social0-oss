@@ -4,12 +4,10 @@ export type InboxCommentStatusFilter = "all" | "unanswered" | "answered";
 
 export const INBOX_LIKE_PLATFORMS = [
   "facebook",
-  "instagram",
   "twitter_x",
   "bluesky",
   "threads",
   "youtube",
-  "linkedin",
 ] as const;
 
 export const INBOX_HIDE_PLATFORMS = ["instagram", "facebook"] as const;

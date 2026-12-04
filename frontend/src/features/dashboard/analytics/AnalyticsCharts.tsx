@@ -212,7 +212,7 @@ export const MetricTrendChart = memo(function MetricTrendChart({
   const showPrev = compare === "previous" && !!previous?.length;
   const lastIndex = data.length - 1;
 
-  const label = `${metricMeta(metric).label} per day${
+  const label = `${metricMeta(metric).label} by publish date${
     showPrev ? ", with the previous period dashed" : ""
   }`;
 

@@ -31,6 +31,11 @@ import {
 } from "../lib/analytics/fetch-platform-metrics.js";
 import { analyticsCoverage } from "../lib/analytics/coverage.js";
 import {
+  fromCachedRead,
+  toCachedRead,
+  type CachedAnalyticsRead,
+} from "../lib/analytics/negative-cache.js";
+import {
   loadTikTokBackfillContext,
   persistResolvedPlatformPostId,
 } from "../lib/analytics/tiktok-video-claims.js";
@@ -71,6 +76,7 @@ const SAMPLE_LIMIT = 24;
 /** All-accounts overview fans out across platforms - keep the page tighter. */
 const ALL_ACCOUNTS_SAMPLE_LIMIT = 12;
 const CONCURRENCY = 2;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Max days a series can span (mirrors the 365d preset ceiling). */
 const MAX_SERIES_DAYS = 400;
 
@@ -338,7 +344,7 @@ async function metricsForPub(
         // (YouTube: two Google tokeninfo calls) would eat the live budget.
         fetch: async () => {
           const { accessToken, accessSecret } = await resolveAccess(account);
-          return fetchPlatformPublicationMetrics({
+          return toCachedRead(await fetchPlatformPublicationMetrics({
             platform: account.platform,
             platformPostId,
             platformUserId: account.platformUserId,
@@ -357,10 +363,10 @@ async function metricsForPub(
                 connectedAccountId: account.id,
                 publicationId: row.publicationId,
               }),
-          });
+          }));
         },
       });
-      result = cached.data;
+      result = fromCachedRead(cached.data);
     } catch (e) {
       if (e instanceof PlatformApiCooldownError) {
         return cooldownPublicationMetrics(row, e, missing);
@@ -396,7 +402,7 @@ async function metricsForAccountBatch(
     const postIdBySuffix = new Map(
       rows.map((row) => [suffixOf(row), row.platformPostId!] as const),
     );
-    const reads = await withPlatformBatchReadCache<PlatformFetchResult>({
+    const reads = await withPlatformBatchReadCache<CachedAnalyticsRead>({
       platform: account.platform,
       accountId: account.id,
       kind: "analytics",
@@ -421,10 +427,10 @@ async function metricsForAccountBatch(
           },
           suffixes.map((suffix) => postIdBySuffix.get(suffix)!),
         );
-        const bySuffix = new Map<string, PlatformFetchResult>();
+        const bySuffix = new Map<string, CachedAnalyticsRead>();
         for (const suffix of suffixes) {
           const result = byPostId.get(postIdBySuffix.get(suffix)!);
-          if (result) bySuffix.set(suffix, result);
+          if (result) bySuffix.set(suffix, toCachedRead(result));
         }
         return bySuffix;
       },
@@ -441,7 +447,7 @@ async function metricsForAccountBatch(
           };
         }
         if (!item.ok) return cooldownPublicationMetrics(row, item.error, missing);
-        return publicationMetricsFromResult(row, item.read.data, missing);
+        return publicationMetricsFromResult(row, fromCachedRead(item.read.data), missing);
       }),
     );
   } catch (e) {
@@ -652,7 +658,7 @@ function buildTopPosts(
     cur.platforms.add(p.platform);
     if (
       p.publishedAt &&
-      (!cur.publishedAt || p.publishedAt > cur.publishedAt)
+      (!cur.publishedAt || p.publishedAt < cur.publishedAt)
     ) {
       cur.publishedAt = p.publishedAt;
     }
@@ -817,6 +823,10 @@ export async function postAnalyticsForScope(
   const fresh = typeof input === "object" && input?.fresh === true;
   if (!postId) {
     throw rpcHttpError("postId required", 400);
+  }
+  // A non-uuid id would reach Postgres as a 22P02 cast error (500).
+  if (!UUID_RE.test(postId)) {
+    throw rpcHttpError("postId must be a valid post id", 400);
   }
 
   const timeZone = await getUserTimezone(ctx.resourceUserId);

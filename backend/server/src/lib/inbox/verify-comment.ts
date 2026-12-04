@@ -70,7 +70,9 @@ async function fetchCommentsForVerify(
 export async function verifyCommentOnPublication(
   input: CommentFetchInput,
   commentId: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; comments?: InboxComment[] } | { ok: false; error: string }
+> {
   if (!commentId.trim() || commentId.startsWith("optimistic-")) {
     return { ok: false, error: "Invalid comment id." };
   }
@@ -90,7 +92,7 @@ export async function verifyCommentOnPublication(
     }
     const result = read.data;
     if (commentInFetchResult(result, commentId)) {
-      return { ok: true };
+      return { ok: true, comments: result.comments };
     }
     if (result.status === "scope_missing") {
       return {

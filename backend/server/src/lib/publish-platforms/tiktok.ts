@@ -38,7 +38,7 @@ const TIKTOK_POLL_INTERVAL_MS = 4_000;
  * Keep polling so we can store a real /video/{id} link for View.
  * CF worker / API can wait longer than the old Vercel ~60s server-action cap.
  */
-const TIKTOK_MAX_POLLS = 20;
+const TIKTOK_MAX_POLLS = 75; // ~5 min at 4 s: large PULL_FROM_URL videos often need more than 80 s
 /** Extra polls after PUBLISH_COMPLETE while waiting for the public video id. */
 const TIKTOK_PUBLIC_ID_EXTRA_POLLS = 8;
 
@@ -650,6 +650,18 @@ export async function publishToTikTok(
         publicIds,
       });
     }
+  }
+
+  if (!sawPublishComplete) {
+    // TikTok never confirmed it. Calling it published hid real failures (spam and
+    // size checks that fail after processing); a blind retry could double-post.
+    publishLog.warn("[TikTok] No PUBLISH_COMPLETE after polling", { publishId });
+    return {
+      status: "failed",
+      error: "Publish not confirmed",
+      lastError:
+        "TikTok was still processing this video after 5 minutes. Check your TikTok profile before retrying: it may still appear.",
+    };
   }
 
   publishLog.warn(

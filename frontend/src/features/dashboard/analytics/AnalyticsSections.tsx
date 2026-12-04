@@ -47,7 +47,10 @@ export function KpiTabs({
   previousWords,
   loading,
   panelId,
+  basis,
 }: {
+  /** e.g. "Based on your latest 12 posts": shown on the cards when totals are a sample. */
+  basis?: string | null;
   totals: KpiTotals | null;
   previous: KpiTotals | null;
   previousState: "loading" | "ready" | "error" | "off";
@@ -77,6 +80,15 @@ export function KpiTabs({
   };
 
   return (
+    <>
+    {basis ? (
+      <p className="border-b border-border bg-bg-subtle px-4 py-1.5 text-xs text-text-muted">
+        <span className="mr-1 font-medium text-text" aria-hidden>
+          ≈
+        </span>
+        {basis}
+      </p>
+    ) : null}
     <div
       ref={listRef}
       role="tablist"
@@ -133,6 +145,7 @@ export function KpiTabs({
         );
       })}
     </div>
+    </>
   );
 }
 

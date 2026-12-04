@@ -155,6 +155,56 @@ describe("YouTube upload", () => {
     ]);
   });
 
+  it("resumes from YouTube's offset after a 503 instead of failing the upload", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const total = 2 * YOUTUBE_UPLOAD_CHUNK_BYTES;
+      const c = YOUTUBE_UPLOAD_CHUNK_BYTES;
+      h.media.getMediaWithUrls.mockResolvedValue([
+        { url: VIDEO_URL, mimeType: "video/mp4", sizeBytes: total },
+      ]);
+      h.media.getMediaByteSize.mockImplementation(async (_u: string, size: number) => size);
+      const ranges: string[] = [];
+      let failedOnce = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.includes("uploadType=resumable")) {
+            return new Response(null, { status: 200, headers: { location: "https://upload.test/s" } });
+          }
+          const range = new Headers(init?.headers).get("content-range") ?? "";
+          ranges.push(range);
+          if (range === `bytes */${total}`) {
+            return new Response(null, { status: 308, headers: { range: `bytes=0-${c - 1}` } });
+          }
+          if (range.startsWith(`bytes ${c}-`) && !failedOnce) {
+            failedOnce = true;
+            return new Response(null, { status: 503 });
+          }
+          if (range.startsWith("bytes 0-")) {
+            return new Response(null, { status: 308, headers: { range: `bytes=0-${c - 1}` } });
+          }
+          return Response.json({ id: "yt-video-2" });
+        }),
+      );
+
+      const pending = publishToYouTube(pubFor("youtube"), videoPost, "unused");
+      await vi.runAllTimersAsync();
+      const result = await pending;
+
+      expect(result.status).toBe("published");
+      expect(ranges).toEqual([
+        `bytes 0-${c - 1}/${total}`,
+        `bytes ${c}-${total - 1}/${total}`, // 503
+        `bytes */${total}`, // ask where it stopped
+        `bytes ${c}-${total - 1}/${total}`, // resume, not restart
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refuses a video over YouTube's cap before downloading or calling YouTube", async () => {
     h.media.getMediaWithUrls.mockResolvedValue([
       { url: VIDEO_URL, mimeType: "video/mp4", sizeBytes: 600 * MB },

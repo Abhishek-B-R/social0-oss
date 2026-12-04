@@ -116,10 +116,12 @@ export async function publishToFacebook(
       }
     }
 
-    if (photoIds.length === 0) {
+    const wanted = Math.min(images.length, 10);
+    if (photoIds.length < wanted) {
+      // Posting the rest would publish an album missing photos the user chose.
       return {
         status: "failed",
-        lastError: "Failed to upload photos for multi-photo post",
+        lastError: `Facebook rejected ${wanted - photoIds.length} of ${wanted} photos. Nothing was posted.`,
         error: "Upload failed",
       };
     }

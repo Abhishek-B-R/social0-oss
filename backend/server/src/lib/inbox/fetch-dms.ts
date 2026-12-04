@@ -6,6 +6,7 @@
 import { TwitterApi } from "twitter-api-v2";
 import { env } from "../env.js";
 import { jsonGet } from "../http-json.js";
+import { graphApiError, isGraphPermissionError } from "../graph-api-errors.js";
 import {
   rethrowIfRateLimited,
   throwIfPlatformRateLimited,
@@ -279,9 +280,11 @@ export async function fetchDmMessages(
   }
 }
 
-function isMessagingPermissionError(msg: string): boolean {
-  return /permission|#200|#10|manage_messages|messaging/i.test(
-    msg,
+/** Graph error body → missing messaging permission (code 10 / 200-299), not "#100" or any "messaging" text. */
+export function isMessagingPermissionError(data: unknown): boolean {
+  return isGraphPermissionError(
+    graphApiError(data, "Messaging failed"),
+    /manage_messages/i,
   );
 }
 
@@ -305,6 +308,8 @@ async function restOfGraphPages(
       : 0;
     if (oldest && oldest < sinceMs) break;
     const pageRes = await jsonGet(next);
+    // A throttled page must cool the read down, not cache a shorter list.
+    throwIfPlatformRateLimited("instagram", pageRes, { graph: true });
     if (!pageRes.ok) break;
     const body = pageRes.data as GraphPage;
     out.push(...(body.data ?? []));
@@ -331,7 +336,7 @@ async function fetchInstagramList(
       "Instagram DMs failed";
     return graphErr(
       msg,
-      isMessagingPermissionError(msg)
+      isMessagingPermissionError(data)
         ? ["instagram_business_manage_messages"]
         : undefined,
     );
@@ -487,7 +492,7 @@ async function fetchInstagramThread(
       "Instagram thread failed";
     return graphMsg(
       msg,
-      isMessagingPermissionError(msg)
+      isMessagingPermissionError(data)
         ? ["instagram_business_manage_messages"]
         : undefined,
     );
@@ -516,7 +521,7 @@ async function fetchInstagramThread(
       "Instagram thread failed";
     return graphMsg(
       msg,
-      isMessagingPermissionError(msg)
+      isMessagingPermissionError(msgRes.data)
         ? ["instagram_business_manage_messages"]
         : undefined,
     );

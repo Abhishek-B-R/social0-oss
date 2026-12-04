@@ -90,7 +90,10 @@ Rolling out as App Review lands. `LIVE_PLATFORMS.analytics`: keep frontend and b
 
 | Platform | Analytics today |
 | -------- | --------------- |
-| Instagram, Facebook, Threads, YouTube, X, Bluesky, LinkedIn, TikTok, Pinterest | Live (`LIVE_PLATFORMS.analytics`) |
+| Facebook, Threads, YouTube, X, Bluesky, TikTok, Pinterest | Live (`LIVE_PLATFORMS.analytics`) |
+| Instagram, LinkedIn | Pending platform approval (Instagram insights App Review, LinkedIn Marketing Developer Platform); hidden and not fetched until `LIVE_PLATFORMS.analytics` is flipped |
+
+Notes: KPI totals cover the latest 12 posts (all accounts) or 24 (one account) in the range, and the cards say so. The trend chart plots each post's lifetime metrics on its publish date. Pinterest impressions, clicks and saves are the last 90 days only.
 
 Team roles: **Analyst**, **Member**, and **Admin** can open Analytics. **Community** cannot.
 

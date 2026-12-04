@@ -46,23 +46,6 @@ async function likeFacebook(input: LikeCommentInput): Promise<LikeCommentResult>
   return { ok: true };
 }
 
-async function likeInstagram(input: LikeCommentInput): Promise<LikeCommentResult> {
-  const url = `https://graph.instagram.com/v21.0/${encodeURIComponent(input.commentId)}/likes?access_token=${encodeURIComponent(input.accessToken)}`;
-  const res = await fetch(url, {
-    method: input.unlike ? "DELETE" : "POST",
-    signal: AbortSignal.timeout(12_000),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: { message?: string };
-  };
-  if (!res.ok) {
-    return fail(
-      data.error?.message ?? `Instagram ${verb(input.unlike)} failed`,
-    );
-  }
-  return { ok: true };
-}
-
 async function likeTwitter(input: LikeCommentInput): Promise<LikeCommentResult> {
   const appKey = env.TWITTER_CONSUMER_KEY;
   const appSecret = env.TWITTER_CONSUMER_SECRET;
@@ -240,35 +223,19 @@ async function likeYouTube(input: LikeCommentInput): Promise<LikeCommentResult> 
   return fail(data.error?.message ?? `YouTube ${verb(input.unlike)} failed`);
 }
 
-async function likeLinkedIn(input: LikeCommentInput): Promise<LikeCommentResult> {
-  const urn = input.commentId.includes("urn:")
-    ? input.commentId
-    : `urn:li:comment:(${input.commentId})`;
-  const url = `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(urn)}/likes`;
-  const res = await fetch(url, {
-    method: input.unlike ? "DELETE" : "POST",
-    headers: {
-      Authorization: `Bearer ${input.accessToken}`,
-      "LinkedIn-Version": "202411",
-      "X-Restli-Protocol-Version": "2.0.0",
-      "Content-Type": "application/json",
-    },
-    body: input.unlike ? undefined : "{}",
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (res.status === 201 || res.status === 204 || res.ok) return { ok: true };
-  const data = (await res.json().catch(() => ({}))) as { message?: string };
-  return fail(data.message ?? `LinkedIn ${verb(input.unlike)} failed`);
-}
-
+/**
+ * Not supported (dropped, not guessed):
+ * - Instagram: the Instagram API with Instagram Login has no like edge on
+ *   comments (`user_likes` is a Facebook-only field too).
+ * - LinkedIn: a like needs `{ actor, object }` and unlike needs the actor URN
+ *   in the path; the connected account's actor URN is not reliably available.
+ */
 export async function likeCommentOnPlatform(
   input: LikeCommentInput,
 ): Promise<LikeCommentResult> {
   switch (input.platform) {
     case "facebook":
       return likeFacebook(input);
-    case "instagram":
-      return likeInstagram(input);
     case "twitter_x":
       return likeTwitter(input);
     case "bluesky":
@@ -277,8 +244,6 @@ export async function likeCommentOnPlatform(
       return likeThreads(input);
     case "youtube":
       return likeYouTube(input);
-    case "linkedin":
-      return likeLinkedIn(input);
     default:
       return fail(
         `${input.unlike ? "Unliking" : "Liking"} comments is not supported for ${input.platform} yet.`,
@@ -289,11 +254,9 @@ export async function likeCommentOnPlatform(
 export function inboxCommentLikeSupported(platform: string): boolean {
   return (
     platform === "facebook" ||
-    platform === "instagram" ||
     platform === "twitter_x" ||
     platform === "bluesky" ||
     platform === "threads" ||
-    platform === "youtube" ||
-    platform === "linkedin"
+    platform === "youtube"
   );
 }

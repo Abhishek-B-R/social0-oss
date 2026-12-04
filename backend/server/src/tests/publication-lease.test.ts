@@ -62,6 +62,20 @@ describe("publication lease", () => {
     expect(updates.filter((u) => u.table === postPublications).length).toBe(during);
   });
 
+  it("a renewal that never settles does not stop later beats", async () => {
+    // A hung DB call used to hold `beating` forever: the lease silently died
+    // and the upload was swept as "interrupted" at 15 minutes.
+    mockDb.update.mockImplementationOnce(() => ({
+      set: () => ({ where: () => new Promise<void>(() => undefined) }),
+    }));
+    const stop = startPublicationHeartbeat("post-1", ["pub-1"], 10_000);
+
+    await vi.advanceTimersByTimeAsync(10_000); // beat 1 hangs
+    await vi.advanceTimersByTimeAsync(30_000); // it times out; later beats run
+    stop();
+    expect(updates.filter((u) => u.table === postPublications).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("survives a failed beat and keeps going", async () => {
     mockDb.update.mockImplementationOnce(() => {
       throw new Error("db down");

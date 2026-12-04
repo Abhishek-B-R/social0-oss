@@ -48,6 +48,13 @@ import { fetchAccountDms, fetchDmMessages } from "../lib/inbox/fetch-dms.js";
 import { replyToDmOnPlatform } from "../lib/inbox/reply-dm.js";
 import { resolveInboxMedia } from "../lib/inbox/resolve-media.js";
 import { verifyCommentOnPublication } from "../lib/inbox/verify-comment.js";
+import { topLevelReplyTarget } from "../lib/inbox/thread-root.js";
+import {
+  DUPLICATE_REPLY_ERROR,
+  rememberSent,
+  replyDedupeKey,
+  wasJustSent,
+} from "../lib/inbox/reply-dedupe.js";
 import { verifyDmConversationOnAccount } from "../lib/inbox/verify-dm.js";
 import {
   DM_LIST_STASH,
@@ -470,7 +477,7 @@ async function assertCommentOnPublication(
   commentId: string,
   accessToken: string,
   accessSecret: string | null | undefined,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): ReturnType<typeof verifyCommentOnPublication> {
   if (!row.platformPostId?.trim()) {
     return { ok: false, error: "Publication has no platform post id." };
   }
@@ -911,6 +918,15 @@ export async function replyToInboxCommentForScope(
     encryptedRefreshToken: row.encryptedRefreshToken,
   };
 
+  const dedupeKey = replyDedupeKey([
+    "comment",
+    row.accountId,
+    input.commentId,
+    text.trim(),
+    mediaId,
+  ]);
+  if (wasJustSent(dedupeKey)) return { ok: false, error: DUPLICATE_REPLY_ERROR };
+
   try {
     const { accessToken, accessSecret } = await resolveAccountAccess(account);
     const bound = await assertCommentOnPublication(
@@ -928,10 +944,16 @@ export async function replyToInboxCommentForScope(
       mediaUrl = resolved.url;
       mediaMimeType = resolved.mimeType;
     }
-    return await replyOnPlatform({
-      platform: row.platform,
-      commentId: input.commentId,
+    const target = topLevelReplyTarget(
+      row.platform,
+      bound.comments,
+      input.commentId,
       text,
+    );
+    const sent = await replyOnPlatform({
+      platform: row.platform,
+      commentId: target.commentId,
+      text: target.text,
       mediaUrl,
       mediaMimeType,
       accessToken,
@@ -941,6 +963,8 @@ export async function replyToInboxCommentForScope(
       platformPostId: row.platformPostId ?? undefined,
       accountHandle: row.platformUsername,
     });
+    if (sent.ok) rememberSent(dedupeKey);
+    return sent;
   } catch (e) {
     return {
       ok: false,
@@ -1530,7 +1554,7 @@ export type InboxReplyDmInput = {
 };
 
 export type InboxDmReplyResult =
-  | { ok: true; messageId?: string }
+  | { ok: true; messageId?: string; warning?: string }
   | { ok: false; error: string };
 
 export async function replyToInboxDm(
@@ -1561,6 +1585,15 @@ export async function replyToInboxDmForScope(
   if (!isInboxDmPlatform(row.platform)) {
     return { ok: false, error: `DMs are not supported for ${row.platform}.` };
   }
+
+  const dedupeKey = replyDedupeKey([
+    "dm",
+    row.id,
+    input.conversationId,
+    text.trim(),
+    mediaId,
+  ]);
+  if (wasJustSent(dedupeKey)) return { ok: false, error: DUPLICATE_REPLY_ERROR };
 
   try {
     const { accessToken, accessSecret } = await resolveAccountAccess(row);
@@ -1609,12 +1642,23 @@ export async function replyToInboxDmForScope(
     if (sent.ok) {
       // The cached newest page predates this message; drop it so the next
       // read (any client, any tab) shows what was actually sent.
-      await invalidatePlatformRead({
-        platform: row.platform,
-        accountId: row.id,
-        kind: "inbox_dm_thread",
-        suffix: dmThreadCacheSuffix(input.conversationId, null),
-      });
+      // The list's snippet / last-activity time is stale too. Only the shared
+      // fixed-lookback entry is dropped; wider `since:` windows age out on TTL.
+      await Promise.all([
+        invalidatePlatformRead({
+          platform: row.platform,
+          accountId: row.id,
+          kind: "inbox_dm_thread",
+          suffix: dmThreadCacheSuffix(input.conversationId, null),
+        }),
+        invalidatePlatformRead({
+          platform: row.platform,
+          accountId: row.id,
+          kind: "inbox_dms",
+          suffix: dmListFetchPlan({ since: new Date() }).suffix,
+        }),
+      ]);
+      rememberSent(dedupeKey);
     }
     return sent;
   } catch (e) {

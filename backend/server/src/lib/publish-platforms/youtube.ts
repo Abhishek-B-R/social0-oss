@@ -25,6 +25,9 @@ const YOUTUBE_MAX_VIDEO_BYTES = 512 * 1024 * 1024;
 export const YOUTUBE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 /** Chunk PUTs in a row that YouTube may answer without taking new bytes. */
 const YOUTUBE_MAX_STALLED_CHUNKS = 3;
+/** Server errors after which the upload session can be resumed (Google's resumable protocol). */
+const YOUTUBE_RESUMABLE_STATUSES = new Set([500, 502, 503, 504]);
+const YOUTUBE_MAX_RESUMES = 5;
 
 type ReadRange = (start: number, end: number) => Promise<Uint8Array<ArrayBuffer>>;
 
@@ -46,18 +49,48 @@ async function uploadYouTubeChunks(
 ): Promise<Response> {
   let offset = 0;
   let stalled = 0;
+  let resumes = 0;
   for (;;) {
     const end = Math.min(offset + YOUTUBE_UPLOAD_CHUNK_BYTES, totalBytes) - 1;
     const chunk = await readRange(offset, end);
-    const res = await fetch(uploadUrl, {
-      method: "PUT",
-      headers: {
-        "Content-Length": String(chunk.byteLength),
-        "Content-Type": mimeType,
-        "Content-Range": `bytes ${offset}-${end}/${totalBytes}`,
-      },
-      body: chunk,
-    });
+    let res: Response | null = null;
+    try {
+      res = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Length": String(chunk.byteLength),
+          "Content-Type": mimeType,
+          "Content-Range": `bytes ${offset}-${end}/${totalBytes}`,
+        },
+        body: chunk,
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e) {
+      publishLog.warn("[YouTube] chunk PUT failed, will resume", e);
+    }
+    if (!res || YOUTUBE_RESUMABLE_STATUSES.has(res.status)) {
+      // One blip used to throw away the whole upload. YouTube's protocol lets
+      // us ask how much it has and continue from there.
+      await res?.body?.cancel().catch(() => undefined);
+      if (++resumes > YOUTUBE_MAX_RESUMES) {
+        return res ?? new Response(null, { status: 503, statusText: "YouTube upload kept failing" });
+      }
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** resumes));
+      const probe = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Length": "0", "Content-Range": `bytes */${totalBytes}` },
+        signal: AbortSignal.timeout(30_000),
+      }).catch(() => null);
+      if (!probe) continue; // retry the same chunk
+      if (probe.status !== 308) {
+        if (probe.ok || !YOUTUBE_RESUMABLE_STATUSES.has(probe.status)) return probe;
+        await probe.body?.cancel().catch(() => undefined);
+        continue;
+      }
+      await probe.body?.cancel().catch(() => undefined);
+      offset = nextOffsetAfter308(probe.headers.get("range"));
+      continue;
+    }
     if (res.status !== 308) return res;
 
     await res.body?.cancel().catch(() => undefined);

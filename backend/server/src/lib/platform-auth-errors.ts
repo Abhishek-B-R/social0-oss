@@ -42,6 +42,19 @@ const AUTH_MESSAGE_RE =
 const TOKEN_REFRESH_FAILED_RE =
   /\b(?:failed to refresh \w+ token|refresh failed|no refresh token available)\b[\s\S]*\breconnect\b/i;
 
+/** Meta Graph `error.code` for a dead / invalid token (all subcodes: 458, 463, 467...). */
+const GRAPH_TOKEN_ERROR_CODE = 190;
+
+/** TikTok `error.code` strings that mean the access token is dead. */
+const TIKTOK_AUTH_ERROR_CODES = new Set(["access_token_invalid", "access_token_expired"]);
+
+/** `{ error: { code, message } }` bodies (Graph, TikTok). */
+function bodyError(e: unknown): { code?: unknown; message?: string } {
+  if (!e || typeof e !== "object") return {};
+  const err = (e as { error?: unknown }).error;
+  return err && typeof err === "object" ? (err as { code?: unknown; message?: string }) : {};
+}
+
 /** X API v1.1/v2 error codes that mean the user token is no longer valid. */
 const X_AUTH_ERROR_CODES = new Set([32, 89, 215]);
 
@@ -72,8 +85,17 @@ export function isPlatformAuthError(e: unknown, status?: number): boolean {
   const code = status ?? statusOf(e);
   if (code === 401) return true;
   if (xErrorCodes(e).some((c) => X_AUTH_ERROR_CODES.has(c))) return true;
+  const be = bodyError(e);
+  if (be.code === GRAPH_TOKEN_ERROR_CODE) return true;
+  if (typeof be.code === "string" && TIKTOK_AUTH_ERROR_CODES.has(be.code)) return true;
   const message =
-    typeof e === "string" ? e : e instanceof Error ? e.message : "";
+    typeof e === "string"
+      ? e
+      : e instanceof Error
+        ? e.message
+        : typeof be.message === "string"
+          ? be.message
+          : "";
   return AUTH_MESSAGE_RE.test(message) || TOKEN_REFRESH_FAILED_RE.test(message);
 }
 

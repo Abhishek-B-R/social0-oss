@@ -65,11 +65,15 @@ export function inboxAuthorProfileUrl(input: {
     case "bluesky":
       return `https://bsky.app/profile/${encodeURIComponent(handle)}`;
     case "youtube":
+      // Comments carry the display name, not the @handle: a name with spaces
+      // can never be a real handle, so don't build a dead link from it.
+      if (!/^[\w.-]+$/.test(handle)) return null;
       return handle.startsWith("UC")
         ? `https://www.youtube.com/channel/${encodeURIComponent(handle)}`
         : `https://www.youtube.com/@${encodeURIComponent(handle)}`;
     case "linkedin":
-      return `https://www.linkedin.com/in/${encodeURIComponent(handle)}`;
+      // The author is an opaque URN, not a vanity slug: there is no public URL.
+      return null;
     case "facebook":
       return `https://www.facebook.com/${encodeURIComponent(handle)}`;
     default:

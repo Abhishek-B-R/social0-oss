@@ -209,6 +209,8 @@ export function useDmSender({
           markFailed(res.error);
           return false;
         }
+        // Attachment delivered, text did not: treated as sent so a retry can't duplicate it.
+        if ("warning" in res && typeof res.warning === "string") toast.warning(res.warning);
         // The platform timestamps the message after the upload and this
         // round trip, so "sent" is now, not when the send started.
         const sentAt = new Date().toISOString();

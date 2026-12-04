@@ -275,9 +275,18 @@ async function replyBluesky(input: ReplyInput): Promise<ReplyResult> {
   rootUrl.searchParams.set("uris", rootUri);
   const rootRes = await authedGet(rootUrl.toString());
   const rootData = rootRes.data as {
-    posts?: Array<{ uri?: string; cid?: string }>;
+    posts?: Array<{
+      uri?: string;
+      cid?: string;
+      record?: { reply?: { root?: { uri?: string; cid?: string } } };
+    }>;
   };
-  const root = rootData.posts?.[0];
+  // A published post that is itself a reply belongs to a thread whose root is
+  // further up; Bluesky wants that root, not the post.
+  const publishedPost = rootData.posts?.[0];
+  const root = publishedPost?.record?.reply?.root?.uri
+    ? publishedPost.record.reply.root
+    : publishedPost;
   if (!rootRes.ok || !root?.uri || !root.cid) {
     return fail("Could not load the Bluesky post root.");
   }

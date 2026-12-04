@@ -35,7 +35,7 @@ export function noteFetchError(
 
 /** Platform limits shown as info, not failures (e.g. X Recent Search window). */
 export function isInboxFetchNotice(error: string): boolean {
-  return /only go back|Recent Search/i.test(error);
+  return /only go back|Recent Search|most recent comments only/i.test(error);
 }
 
 export function noteFetchNotice(

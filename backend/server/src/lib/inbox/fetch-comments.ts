@@ -123,26 +123,66 @@ type GraphPage = {
   paging?: { next?: string };
 };
 
-async function restOfGraphPages(
+const COMMENTS_TRUNCATED_NOTICE =
+  "Showing the most recent comments only. Older ones on busy posts are not loaded.";
+const INCOMPLETE_COMMENTS_MSG =
+  "Some comments could not be loaded. Showing what we have; refresh to retry.";
+
+/**
+ * Follows Graph `paging.next`. A throttled page throws (so the read cools down
+ * and serves stale data); any other failed page sets `partial`, which callers
+ * turn into `status: "error"` so the incomplete list is never cached as whole.
+ * `truncated` = the page cap stopped us while more pages exist.
+ */
+export async function restOfGraphPages(
+  platform: string,
   first: GraphPage,
   sinceMs: number | null,
   timeField: string,
   cap = 3,
-): Promise<Array<Record<string, unknown>>> {
+): Promise<{
+  rows: Array<Record<string, unknown>>;
+  partial: boolean;
+  truncated: boolean;
+}> {
   const out = [...(first.data ?? [])];
   let next = first.paging?.next ?? null;
   for (let page = 1; next && page < cap; page++) {
     const oldest = out.length
       ? Date.parse(String(out[out.length - 1]?.[timeField] ?? ""))
       : 0;
-    if (sinceMs != null && oldest && oldest < sinceMs) break;
+    if (sinceMs != null && oldest && oldest < sinceMs) {
+      next = null;
+      break;
+    }
     const pageRes = await jsonGet(next);
-    if (!pageRes.ok) break;
+    if (!pageRes.ok) {
+      throwIfGraphRateLimited(
+        platform,
+        graphApiError(pageRes.data, "Comments page failed"),
+        pageRes.status,
+      );
+      return { rows: out, partial: true, truncated: false };
+    }
     const body = pageRes.data as GraphPage;
     out.push(...(body.data ?? []));
     next = body.paging?.next ?? null;
   }
-  return out;
+  return { rows: out, partial: false, truncated: Boolean(next) };
+}
+
+/** Result for a fetch that finished but skipped a failed page. */
+function commentsResult(
+  comments: InboxComment[],
+  partial: boolean,
+  truncated = false,
+): CommentFetchResult {
+  if (partial) {
+    return { comments, status: "error", error: INCOMPLETE_COMMENTS_MSG };
+  }
+  return truncated
+    ? { comments, status: "ok", error: COMMENTS_TRUNCATED_NOTICE }
+    : { comments, status: "ok" };
 }
 
 async function fetchFacebook(
@@ -167,12 +207,16 @@ async function fetchFacebook(
   }
 
   const pageCap = graphPagesCap(input);
-  const rows = await restOfGraphPages(
+  const paged = await restOfGraphPages(
+    "facebook",
     data as GraphPage,
     sinceMs,
     "created_time",
     pageCap,
   );
+  const rows = paged.rows;
+  let partial = paged.partial;
+  let truncated = paged.truncated;
   const comments: InboxComment[] = [];
   const common = base(input);
 
@@ -213,12 +257,23 @@ async function fetchFacebook(
       const nestedUrl = `https://graph.facebook.com/v21.0/${encodeURIComponent(String(row.id ?? ""))}/comments?fields=id,from,message,created_time,like_count,user_likes,attachment,is_hidden&limit=50&order=reverse_chronological&access_token=${token}`;
       const nestedRes = await jsonGet(nestedUrl);
       if (nestedRes.ok) {
-        nested = await restOfGraphPages(
+        const more = await restOfGraphPages(
+          "facebook",
           nestedRes.data as GraphPage,
           sinceMs,
           "created_time",
           pageCap,
         );
+        nested = more.rows;
+        partial ||= more.partial;
+        truncated ||= more.truncated;
+      } else {
+        throwIfGraphRateLimited(
+          "facebook",
+          graphApiError(nestedRes.data, "Facebook replies failed"),
+          nestedRes.status,
+        );
+        partial = true;
       }
     }
     for (const child of nested) {
@@ -226,7 +281,7 @@ async function fetchFacebook(
       comments.push(mapRow(child, String(row.id ?? "")));
     }
   }
-  return { comments, status: "ok" };
+  return commentsResult(comments, partial, truncated);
 }
 
 async function fetchInstagram(
@@ -235,7 +290,7 @@ async function fetchInstagram(
   const token = encodeURIComponent(input.accessToken);
   const id = encodeURIComponent(input.platformPostId);
   const sinceMs = input.since ? Date.parse(input.since) : null;
-  const url = `https://graph.instagram.com/v21.0/${id}/comments?fields=id,text,username,timestamp,like_count,user_likes,hidden,replies.limit(50){id,text,username,timestamp,like_count,user_likes,hidden}&limit=50&access_token=${token}`;
+  const url = `https://graph.instagram.com/v21.0/${id}/comments?fields=id,text,username,timestamp,like_count,hidden,replies.limit(50){id,text,username,timestamp,like_count,hidden}&limit=50&access_token=${token}`;
   const { ok, data, status } = await jsonGet(url);
   if (!ok) {
     const gErr = graphApiError(data, "Instagram comments failed");
@@ -247,12 +302,16 @@ async function fetchInstagram(
     return err(gErr.message);
   }
   const pageCap = graphPagesCap(input);
-  const rows = await restOfGraphPages(
+  const paged = await restOfGraphPages(
+    "instagram",
     data as GraphPage,
     sinceMs,
     "timestamp",
     pageCap,
   );
+  const rows = paged.rows;
+  let partial = paged.partial;
+  let truncated = paged.truncated;
   const comments: InboxComment[] = [];
   const common = base(input);
 
@@ -270,7 +329,6 @@ async function fetchInstagram(
       createdAt: typeof row.timestamp === "string" ? row.timestamp : null,
       likeCount:
         typeof row.like_count === "number" ? row.like_count : undefined,
-      likedByMe: typeof row.user_likes === "boolean" ? row.user_likes : undefined,
       parentId,
       ...withAuthor(input, handle),
     };
@@ -283,15 +341,26 @@ async function fetchInstagram(
     const nestedObj = row.replies as GraphPage | undefined;
     let nested = [...(nestedObj?.data ?? [])];
     if (nestedObj?.paging?.next || nested.length >= 50) {
-      const nestedUrl = `https://graph.instagram.com/v21.0/${encodeURIComponent(String(row.id ?? ""))}/replies?fields=id,text,username,timestamp,like_count,user_likes,hidden&limit=50&access_token=${token}`;
+      const nestedUrl = `https://graph.instagram.com/v21.0/${encodeURIComponent(String(row.id ?? ""))}/replies?fields=id,text,username,timestamp,like_count,hidden&limit=50&access_token=${token}`;
       const nestedRes = await jsonGet(nestedUrl);
       if (nestedRes.ok) {
-        nested = await restOfGraphPages(
+        const more = await restOfGraphPages(
+          "instagram",
           nestedRes.data as GraphPage,
           sinceMs,
           "timestamp",
           pageCap,
         );
+        nested = more.rows;
+        partial ||= more.partial;
+        truncated ||= more.truncated;
+      } else {
+        throwIfGraphRateLimited(
+          "instagram",
+          graphApiError(nestedRes.data, "Instagram replies failed"),
+          nestedRes.status,
+        );
+        partial = true;
       }
     }
     for (const child of nested) {
@@ -299,7 +368,7 @@ async function fetchInstagram(
       comments.push(mapIg(child, String(row.id ?? "")));
     }
   }
-  return { comments, status: "ok" };
+  return commentsResult(comments, partial, truncated);
 }
 
 async function fetchThreads(
@@ -332,7 +401,8 @@ async function fetchThreads(
     return err(gErr.message);
   }
   const sinceMs = input.since ? Date.parse(input.since) : null;
-  const rows = await restOfGraphPages(
+  const { rows, partial, truncated } = await restOfGraphPages(
+    "threads",
     data as GraphPage,
     sinceMs,
     "timestamp",
@@ -357,7 +427,7 @@ async function fetchThreads(
       ...withAuthor(input, handle),
     };
   });
-  return { comments, status: "ok" };
+  return commentsResult(comments, partial, truncated);
 }
 
 function youtubeHandle(sn: Record<string, unknown>): string | null {
@@ -369,9 +439,13 @@ function youtubeHandle(sn: Record<string, unknown>): string | null {
 async function fetchYoutubeReplies(
   parentId: string,
   accessToken: string,
-): Promise<Array<{ id: string; snippet: Record<string, unknown> }>> {
+): Promise<{
+  replies: Array<{ id: string; snippet: Record<string, unknown> }>;
+  partial: boolean;
+}> {
   const out: Array<{ id: string; snippet: Record<string, unknown> }> = [];
   let pageToken: string | undefined;
+  let partial = false;
   for (let i = 0; i < 2; i++) {
     const url = new URL("https://www.googleapis.com/youtube/v3/comments");
     url.searchParams.set("part", "snippet");
@@ -379,10 +453,14 @@ async function fetchYoutubeReplies(
     url.searchParams.set("maxResults", "100");
     url.searchParams.set("textFormat", "plainText");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const { ok, data } = await jsonGet(url.toString(), {
+    const { ok, data, status } = await jsonGet(url.toString(), {
       Authorization: `Bearer ${accessToken}`,
     });
-    if (!ok) break;
+    if (!ok) {
+      if (isYouTubeThrottle(status, data)) throw new PlatformRateLimitError("youtube");
+      partial = true;
+      break;
+    }
     const items =
       (data as { items?: Array<{ id?: string; snippet?: Record<string, unknown> }>; nextPageToken?: string })
         ?.items ?? [];
@@ -392,7 +470,7 @@ async function fetchYoutubeReplies(
     pageToken = (data as { nextPageToken?: string }).nextPageToken;
     if (!pageToken) break;
   }
-  return out;
+  return { replies: out, partial };
 }
 
 /**
@@ -410,6 +488,7 @@ async function fetchYouTube(
   const common = base(input);
   let pageToken: string | undefined;
   let first = true;
+  let partial = false;
   for (let page = 0; page < 2; page++) {
     const url = new URL(
       "https://www.googleapis.com/youtube/v3/commentThreads",
@@ -450,6 +529,10 @@ async function fetchYouTube(
         return err(expiredTokenMessage("YouTube"), [TOKEN_EXPIRED_MARKER]);
       }
       if (first) return err(msg);
+      // Later page: a throttle cools down; anything else keeps what we have
+      // but is flagged so the partial list is not cached as complete.
+      if (isYouTubeThrottle(status, data)) throw new PlatformRateLimitError("youtube");
+      partial = true;
       break;
     }
     first = false;
@@ -488,12 +571,15 @@ async function fetchYouTube(
         typeof (item.snippet as { totalReplyCount?: number })?.totalReplyCount === "number"
           ? (item.snippet as { totalReplyCount: number }).totalReplyCount
           : embedded.length;
-      const replies =
-        totalReplyCount > embedded.length && comments.length < 40
-          ? await fetchYoutubeReplies(top.id, input.accessToken)
-          : embedded.filter((r): r is { id: string; snippet: Record<string, unknown> } =>
-              Boolean(r.id && r.snippet),
-            );
+      let replies = embedded.filter(
+        (r): r is { id: string; snippet: Record<string, unknown> } =>
+          Boolean(r.id && r.snippet),
+      );
+      if (totalReplyCount > embedded.length && comments.length < 40) {
+        const fetched = await fetchYoutubeReplies(top.id, input.accessToken);
+        if (fetched.replies.length) replies = fetched.replies;
+        partial ||= fetched.partial;
+      }
       type YoutubeNestRow = {
         id: string;
         parentId: string | null;
@@ -550,7 +636,7 @@ async function fetchYouTube(
     pageToken = (data as { nextPageToken?: string }).nextPageToken;
     if (!pageToken || hitSince) break;
   }
-  return { comments, status: "ok" };
+  return commentsResult(comments, partial);
 }
 
 /** Recent Search allows 512-char queries; leave headroom for safety. */
@@ -698,6 +784,7 @@ export async function fetchTwitterCommentsBatch(
       const users = new Map<string, { name?: string; username?: string }>();
       const mediaByKey = new Map<string, XMediaLike>();
       const tweets: TweetV2[] = [];
+      let partial = false;
       for (let page = 0; page < X_SEARCH_PAGE_CAP; page++) {
         for (const u of search.includes?.users ?? []) {
           users.set(u.id, { name: u.name, username: u.username });
@@ -709,10 +796,13 @@ export async function fetchTwitterCommentsBatch(
         if (search.done) break;
         try {
           await search.fetchNext();
-        } catch {
+        } catch (e) {
+          if (extractHttpStatus(e) === 429) throw e;
+          partial = true;
           break;
         }
       }
+      const truncated = !partial && !search.done;
       const byConversation = new Map<string, TweetV2[]>();
       for (const tweet of tweets) {
         const cid = tweet.conversation_id;
@@ -722,18 +812,27 @@ export async function fetchTwitterCommentsBatch(
         else byConversation.set(cid, [tweet]);
       }
       for (const input of chunk) {
-        out[input.publicationId] = {
-          comments: tweetsToComments(
-            input,
-            byConversation.get(input.platformPostId) ?? [],
-            users,
-            mediaByKey,
-          ),
-          status: "ok",
-          error: startTime
-            ? "X comments only go back 7 days (Recent Search)."
-            : undefined,
-        };
+        const xComments = tweetsToComments(
+          input,
+          byConversation.get(input.platformPostId) ?? [],
+          users,
+          mediaByKey,
+        );
+        out[input.publicationId] = partial
+          ? {
+              comments: xComments,
+              status: "error",
+              error: INCOMPLETE_COMMENTS_MSG,
+            }
+          : {
+              comments: xComments,
+              status: "ok",
+              error: startTime
+                ? "X comments only go back 7 days (Recent Search)."
+                : truncated
+                  ? COMMENTS_TRUNCATED_NOTICE
+                  : undefined,
+            };
       }
     } catch (e) {
       if (extractHttpStatus(e) === 429) throw e;

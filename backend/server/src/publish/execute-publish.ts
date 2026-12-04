@@ -187,6 +187,19 @@ export async function getPostPublicationList(
   }
 }
 
+/** Record a platform's answer: 3 tries, so a DB blip can't lose a live post's result. */
+async function retryDbWrite<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await write();
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      publishLog.warn(`[executePublish] result write failed (try ${attempt}), retrying`, e);
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+}
+
 /**
  * Core publish logic: fetches post + publications, posts to each platform, updates DB.
  * When userId is provided, verifies post belongs to that user.
@@ -928,17 +941,20 @@ export async function executePublish(
         ? `https://www.linkedin.com/feed/update/${postUrn}`
         : null;
 
-      await db
-        .update(postPublications)
-        .set({
-          status: "published",
-          publishedAt: new Date(),
-          platformPostId: postUrn ?? null,
-          platformPostUrl,
-          lastError: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(postPublications.id, pub.publicationId));
+      // Live on LinkedIn now: retry the write rather than let a DB blip read as failed.
+      await retryDbWrite(() =>
+        db
+          .update(postPublications)
+          .set({
+            status: "published",
+            publishedAt: new Date(),
+            platformPostId: postUrn ?? null,
+            platformPostUrl,
+            lastError: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(postPublications.id, pub.publicationId)),
+      );
 
       results.push({
         platform: pub.platform,
@@ -1523,6 +1539,7 @@ export async function executePublish(
         }
       }
 
+      let platformAnswered = false;
       try {
         const truncatedContent = truncateCaptionForPlatform(
           resolvedContent ?? "",
@@ -1589,25 +1606,35 @@ export async function executePublish(
             },
           };
         }
-        const platformPostResult = await publishToPlatform(
-          {
-            publicationId: pub.publicationId,
-            connectedAccountId: pub.connectedAccountId,
-            platform: pub.platform,
-            platformUserId: pub.platformUserId,
-            platformUsername: pub.platformUsername,
-            platformMetadata: effectivePlatformMetadata,
-          },
-          {
-            id: post.id,
-            finalContent: truncatedContent,
-            mediaIds: effectiveMediaIds,
-            metadata: post.metadata,
-          },
-          tokenForPublish,
-          platformAccessSecret,
-          platformOptions,
-        );
+        let platformPostResult: Awaited<ReturnType<typeof publishToPlatform>>;
+        try {
+          platformPostResult = await publishToPlatform(
+            {
+              publicationId: pub.publicationId,
+              connectedAccountId: pub.connectedAccountId,
+              platform: pub.platform,
+              platformUserId: pub.platformUserId,
+              platformUsername: pub.platformUsername,
+              platformMetadata: effectivePlatformMetadata,
+            },
+            {
+              id: post.id,
+              finalContent: truncatedContent,
+              mediaIds: effectiveMediaIds,
+              metadata: post.metadata,
+            },
+            tokenForPublish,
+            platformAccessSecret,
+            platformOptions,
+          );
+        } catch (e) {
+          publishLog.error("[executePublish] publishToPlatform threw:", e);
+          const err =
+            e instanceof Error ? e.message : "Publish to platform failed";
+          await failPublication(pub, err);
+          return;
+        }
+        platformAnswered = true;
         publishLog.info(
           `[${pub.platform}] publishToPlatform result:`,
           JSON.stringify(platformPostResult),
@@ -1623,25 +1650,32 @@ export async function executePublish(
             errMsg,
           );
         }
-        await db
-          .update(postPublications)
-          .set({
-            status: platformPostResult.status,
-            publishedAt: isPublished
-              ? (platformPostResult.publishedAt ?? new Date())
-              : undefined,
-            // A failure that reports no post must not erase one an earlier
-            // run left live (a thread that stopped partway keeps its root).
-            ...(isPublished || platformPostResult.platformPostId != null
-              ? {
-                  platformPostId: platformPostResult.platformPostId ?? null,
-                  platformPostUrl: platformPostResult.platformPostUrl ?? null,
-                }
-              : {}),
-            lastError: platformPostResult.lastError ?? null,
-            updatedAt: new Date(),
-          })
-          .where(eq(postPublications.id, pub.publicationId));
+        // The platform has answered. A write that fails here must never fall
+        // through to "failed": the post may be live, and Retry would duplicate
+        // it. Retry the write; if it still fails, the row stays "publishing"
+        // and the stuck sweep flags it for a check instead of a blind retry.
+        await retryDbWrite(() =>
+          db
+            .update(postPublications)
+            .set({
+              status: platformPostResult.status,
+              publishedAt: isPublished
+                ? (platformPostResult.publishedAt ?? new Date())
+                : undefined,
+              // A failure that reports no post must not erase one an earlier
+              // run left live (a thread that stopped partway keeps its root).
+              ...(isPublished || platformPostResult.platformPostId != null
+                ? {
+                    platformPostId: platformPostResult.platformPostId ?? null,
+                    platformPostUrl: platformPostResult.platformPostUrl ?? null,
+                  }
+                : {}),
+              lastError: platformPostResult.lastError ?? null,
+              updatedAt: new Date(),
+            })
+            .where(eq(postPublications.id, pub.publicationId)),
+        );
+        try {
         if (
           pub.platform === "tiktok" &&
           isPublished &&
@@ -1667,6 +1701,10 @@ export async function executePublish(
               .where(eq(connectedAccounts.id, pub.connectedAccountId));
           }
         }
+        } catch (e) {
+          // Cosmetic (profile handle); the publication row is already written.
+          publishLog.warn("[executePublish] TikTok handle update failed:", e);
+        }
         results.push({
           platform: pub.platform,
           connectedAccountId: pub.connectedAccountId,
@@ -1675,10 +1713,16 @@ export async function executePublish(
           error: platformPostResult.lastError ?? platformPostResult.error,
         });
       } catch (e) {
-        publishLog.error("[executePublish] publishToPlatform threw:", e);
-        const err =
-          e instanceof Error ? e.message : "Publish to platform failed";
-        await failPublication(pub, err);
+        if (platformAnswered) {
+          // See retryDbWrite above: never turn an answered publish into "failed".
+          publishLog.error("[executePublish] result write failed after retries:", e);
+          return;
+        }
+        publishLog.error("[executePublish] publish prep threw:", e);
+        await failPublication(
+          pub,
+          e instanceof Error ? e.message : "Publish to platform failed",
+        );
       }
       return;
     }

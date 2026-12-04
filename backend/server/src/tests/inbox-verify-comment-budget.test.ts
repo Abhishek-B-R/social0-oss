@@ -66,7 +66,7 @@ describe("verifyCommentOnPublication budget", () => {
       data: { comments: [comment("c1")], status: "ok" },
       fromCache: false,
     });
-    await expect(verifyCommentOnPublication(input, "c1")).resolves.toEqual({ ok: true });
+    await expect(verifyCommentOnPublication(input, "c1")).resolves.toMatchObject({ ok: true });
     expect(withPlatformReadCache).toHaveBeenCalledWith(
       expect.objectContaining({ purpose: "verify", kind: "inbox_comments" }),
     );
@@ -106,7 +106,7 @@ describe("verifyCommentOnPublication budget", () => {
         data: { comments: [comment("c1")], status: "ok" },
         fromCache: false,
       });
-    await expect(verifyCommentOnPublication(input, "c1")).resolves.toEqual({ ok: true });
+    await expect(verifyCommentOnPublication(input, "c1")).resolves.toMatchObject({ ok: true });
     expect(withPlatformReadCache).toHaveBeenLastCalledWith(
       expect.objectContaining({ fresh: true, softFreshMinAgeMs: 0 }),
     );

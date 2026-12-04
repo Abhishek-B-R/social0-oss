@@ -487,6 +487,11 @@ function AnalyticsView({ canCreatePosts }: { canCreatePosts: boolean }) {
               previousWords={previousPeriodWords(url.window)}
               loading={loadingMain}
               panelId={panelId}
+              basis={
+                data?.sampled
+                  ? `Based on your latest ${data.sampleLimit} posts in this range, not every post.`
+                  : null
+              }
             />
             <div
               id={panelId}
@@ -502,8 +507,15 @@ function AnalyticsView({ canCreatePosts }: { canCreatePosts: boolean }) {
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-text-muted">
-                  {metricMeta(metric).label} per day by publish date
+                  {metricMeta(metric).label} by publish date
                   {rangeLabel ? <>, {rangeLabel}</> : null}
+                  <span className="text-text-subtle">
+                    {" "}
+                    · each post's total so far, on the day it was published
+                    {data?.byPlatform.some((p) => p.platform === "pinterest")
+                      ? ". Pinterest impressions, clicks and saves cover the last 90 days only"
+                      : ""}
+                  </span>
                   {compare === "previous" && prevRangeLabel ? (
                     <span className="text-text-subtle"> · vs {prevRangeLabel}</span>
                   ) : null}

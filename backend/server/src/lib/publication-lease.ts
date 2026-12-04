@@ -60,11 +60,23 @@ export function startPublicationHeartbeat(
   const timer = setInterval(() => {
     if (beating) return;
     beating = true;
-    renewPublicationLease(postId, publicationIds)
+    // A renewal that never settles would hold `beating` forever and silently
+    // stop every later beat; cap it so the next interval tries again.
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    Promise.race([
+      renewPublicationLease(postId, publicationIds),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("lease renewal timed out")),
+          Math.max(1_000, intervalMs - 5_000),
+        );
+      }),
+    ])
       .catch((e: unknown) =>
         publishLog.warn(`[publication-lease] heartbeat failed for post ${postId}:`, e),
       )
       .finally(() => {
+        clearTimeout(timeout);
         beating = false;
       });
   }, intervalMs);

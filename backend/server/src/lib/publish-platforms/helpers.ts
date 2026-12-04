@@ -44,7 +44,7 @@ function isNetworkError(e: unknown): boolean {
 export async function fetchWithRetry(
   url: string,
   options: RequestInit,
-  opts: { retries?: number; delayMs?: number } = {},
+  opts: { retries?: number; delayMs?: number; timeoutMs?: number } = {},
 ): Promise<Response> {
   const retries = opts.retries ?? 2;
   const delayMs = opts.delayMs ?? 1000;
@@ -52,7 +52,12 @@ export async function fetchWithRetry(
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return await fetch(url, options);
+      // A platform that never answers must not hold the run until the worker
+      // is killed (which surfaced as "interrupted"); callers can pass a longer cap.
+      return await fetch(url, {
+        ...options,
+        signal: options.signal ?? AbortSignal.timeout(opts.timeoutMs ?? 300_000),
+      });
     } catch (e) {
       lastError = e;
       const code = networkErrorCode(e);
