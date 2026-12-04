@@ -6,7 +6,15 @@
     "enabled": true,
   },
   "triggers": {
-    // UTC schedules — see CRON_JOBS in src/index.ts
-    "crons": ["*/5 * * * *", "*/10 * * * *", "0 6 * * *"],
+    // UTC schedules — see CRON_JOBS in src/index.ts. "* * * * *" is the API
+    // uptime watchdog (emails ALERT_EMAIL when api.social0.app/health fails).
+    "crons": ["* * * * *", "*/5 * * * *", "*/10 * * * *", "0 6 * * *"],
   },
+  // Watchdog state (uptime streak, publish-alert cooldown).
+  "kv_namespaces": [
+    {
+      "binding": "ALERTS",
+      "id": "e8ddfc25711447f59eac46f54cc2cde8",
+    },
+  ],
 }

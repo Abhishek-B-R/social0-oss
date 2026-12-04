@@ -57,6 +57,10 @@ async function tiktokApiFetch(
   });
 }
 
+/** Failure text for a publish TikTok never confirmed; the reconcile cron matches on it. */
+export const TIKTOK_UNCONFIRMED_ERROR =
+  "TikTok was still processing this video after 5 minutes. Check your TikTok profile before retrying: it may still appear.";
+
 async function tiktokApiJson(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return {};
@@ -659,8 +663,9 @@ export async function publishToTikTok(
     return {
       status: "failed",
       error: "Publish not confirmed",
-      lastError:
-        "TikTok was still processing this video after 5 minutes. Check your TikTok profile before retrying: it may still appear.",
+      lastError: TIKTOK_UNCONFIRMED_ERROR,
+      // Kept so lib/tiktok-reconcile.ts can ask TikTok later and fix the row.
+      platformPostId: storedTikTokPostId({ publishId }),
     };
   }
 

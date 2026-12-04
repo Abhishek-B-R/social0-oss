@@ -13,6 +13,8 @@ import { maybeFinalizePostPublish } from "../../publish/finalize-post.js";
 import { isValidUUID } from "../../lib/validation.js";
 import { reconcileAgencyExtraAccounts } from "../../lib/extra-accounts.js";
 import { runLifecycleEmails } from "../../lib/lifecycle-emails.js";
+import { getPublishHealth } from "../../lib/publish-health.js";
+import { reconcileTikTokUnconfirmed } from "../../lib/tiktok-reconcile.js";
 
 async function enqueueSchedulerCron(
   request: FastifyRequest,
@@ -181,6 +183,28 @@ export async function registerCronRoutes(app: FastifyInstance) {
       .catch((e: unknown) =>
         console.error("[cron/agency-extra-accounts] failed", String(e)),
       );
+    return reply.status(202).send({ accepted: true });
+  });
+
+  /**
+   * Last hour's publish outcomes for the cron worker's alerting (it emails the
+   * owner when `alert` is true). Read-only; runs on every API copy.
+   */
+  app.post("/cron/publish-health", async (request, reply) => {
+    if (!verifyCronSecretFromAuthorizationHeader(request.headers.authorization)) {
+      return reply.status(401).send({ error: "Unauthorized" });
+    }
+    return reply.send(await getPublishHealth());
+  });
+
+  /** Re-ask TikTok about publishes it never confirmed (lib/tiktok-reconcile.ts). Every 10 min. */
+  app.post("/cron/tiktok-reconcile", async (request, reply) => {
+    if (!verifyCronSecretFromAuthorizationHeader(request.headers.authorization)) {
+      return reply.status(401).send({ error: "Unauthorized" });
+    }
+    void reconcileTikTokUnconfirmed()
+      .then((r) => console.log("[cron/tiktok-reconcile] done", r))
+      .catch((e: unknown) => console.error("[cron/tiktok-reconcile] failed", String(e)));
     return reply.status(202).send({ accepted: true });
   });
 
