@@ -55,7 +55,9 @@ export function assessPublishHealth(
   };
 }
 
-export async function getPublishHealth(windowMinutes = 60): Promise<PublishHealth> {
+export async function getPublishHealth(
+  windowMinutes = 60,
+): Promise<PublishHealth & { stuckAllTime: number; oldestStuck: string | null }> {
   const since = new Date(Date.now() - windowMinutes * 60_000);
   const stuckBefore = new Date(Date.now() - 20 * 60_000);
   const rows = await db
@@ -72,11 +74,21 @@ export async function getPublishHealth(windowMinutes = 60): Promise<PublishHealt
         inArray(postPublications.status, ["published", "failed"]),
       ),
     );
+  // Recent stuck rows only: old leftovers would keep the alert on forever.
+  const stuckSince = new Date(Date.now() - 24 * 60 * 60_000);
   const [stuckRow] = await db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({
+      recent: sql<number>`count(*) filter (where ${postPublications.updatedAt} >= ${stuckSince})::int`,
+      all: sql<number>`count(*)::int`,
+      oldest: sql<string | null>`min(${postPublications.updatedAt})::text`,
+    })
     .from(postPublications)
     .where(
       and(eq(postPublications.status, "publishing"), lt(postPublications.updatedAt, stuckBefore)),
     );
-  return assessPublishHealth(rows, stuckRow?.n ?? 0, windowMinutes);
+  return {
+    ...assessPublishHealth(rows, stuckRow?.recent ?? 0, windowMinutes),
+    stuckAllTime: stuckRow?.all ?? 0,
+    oldestStuck: stuckRow?.oldest ?? null,
+  };
 }
