@@ -197,6 +197,28 @@ export async function registerCronRoutes(app: FastifyInstance) {
     return reply.send(await getPublishHealth());
   });
 
+  /**
+   * X API pay-per-use balance in USD, for the cron worker's low-credit email.
+   * Indian cards can't auto-recharge, so every X post stops when this hits 0.
+   */
+  app.post("/cron/x-credits", async (request, reply) => {
+    if (!verifyCronSecretFromAuthorizationHeader(request.headers.authorization)) {
+      return reply.status(401).send({ error: "Unauthorized" });
+    }
+    const token = process.env.TWITTER_BEARER_TOKEN;
+    if (!token) return reply.status(503).send({ error: "TWITTER_BEARER_TOKEN not set" });
+    const res = await fetch("https://api.x.com/2/usage/credits", {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as { data?: { total_balance?: number } };
+    const totalBalance = body.data?.total_balance;
+    if (!res.ok || typeof totalBalance !== "number") {
+      return reply.status(502).send({ error: `X usage/credits answered ${res.status}` });
+    }
+    return reply.send({ totalBalance });
+  });
+
   /** Re-ask TikTok about publishes it never confirmed (lib/tiktok-reconcile.ts). Every 10 min. */
   app.post("/cron/tiktok-reconcile", async (request, reply) => {
     if (!verifyCronSecretFromAuthorizationHeader(request.headers.authorization)) {

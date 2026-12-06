@@ -12,6 +12,8 @@ export interface Env {
   RESEND_API_KEY?: string;
   ALERT_EMAIL?: string;
   ALERT_FROM?: string;
+  /** Where the low X API credit email goes (falls back to ALERT_EMAIL). */
+  BILLING_ALERT_EMAIL?: string;
   ALERTS?: KVNamespace;
 }
 
@@ -25,6 +27,8 @@ const CRON_JOBS: Record<string, readonly string[]> = {
 export const DOWN_ALERT_AFTER_CHECKS = 2;
 /** At most one publish-failure email per this many seconds. */
 const PUBLISH_ALERT_COOLDOWN_SEC = 3 * 60 * 60;
+/** Email when the X API pay-per-use balance drops below this (USD); again daily while low. */
+export const X_CREDITS_ALERT_USD = 3;
 
 function apiBase(env: Env): string {
   const base = env.API_BASE_URL?.replace(/\/$/, "");
@@ -39,8 +43,8 @@ async function hitCron(env: Env, job: string): Promise<Response> {
   });
 }
 
-async function sendAlert(env: Env, subject: string, text: string): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.ALERT_EMAIL) {
+async function sendAlert(env: Env, subject: string, text: string, to = env.ALERT_EMAIL): Promise<void> {
+  if (!env.RESEND_API_KEY || !to) {
     console.warn("[social0-cron] alert not emailed (RESEND_API_KEY / ALERT_EMAIL unset):", subject);
     return;
   }
@@ -49,7 +53,7 @@ async function sendAlert(env: Env, subject: string, text: string): Promise<void>
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: env.ALERT_FROM ?? "Social0 alerts <abhishek@social0.app>",
-      to: [env.ALERT_EMAIL],
+      to: [to],
       subject,
       text,
     }),
@@ -152,6 +156,29 @@ async function watchPublishing(env: Env): Promise<void> {
   );
 }
 
+async function watchXCredits(env: Env): Promise<void> {
+  const res = await hitCron(env, "x-credits");
+  if (!res.ok) {
+    console.error("[social0-cron] x-credits failed", res.status, (await res.text().catch(() => "")).slice(0, 200));
+    return;
+  }
+  const { totalBalance } = (await res.json()) as { totalBalance: number };
+  console.log("[social0-cron] x-credits", totalBalance);
+  const key = "xcredits:alerted";
+  if (totalBalance >= X_CREDITS_ALERT_USD) {
+    if (await env.ALERTS?.get(key)) await env.ALERTS?.delete(key);
+    return;
+  }
+  if (await env.ALERTS?.get(key)) return;
+  await env.ALERTS?.put(key, new Date().toISOString(), { expirationTtl: 24 * 60 * 60 });
+  await sendAlert(
+    env,
+    `💳 X API credits low: $${totalBalance.toFixed(2)} left`,
+    `Social0's X API balance is $${totalBalance.toFixed(2)} (alert below $${X_CREDITS_ALERT_USD}). When it reaches $0 every X post fails with "credits depleted".\n\nTop up at https://console.x.com (Billing). Indian cards can't auto-recharge, so buy credits manually.\n\nYou'll get this again in 24 hours if it's still low.`,
+    env.BILLING_ALERT_EMAIL ?? env.ALERT_EMAIL,
+  );
+}
+
 export default {
   async scheduled(
     controller: ScheduledController,
@@ -172,6 +199,10 @@ export default {
       ctx.waitUntil(
         watchPublishing(env).catch((e: unknown) => console.error("[social0-cron] publish-health", String(e))),
       );
+      // Hourly is plenty for the balance: the first */10 run of each hour.
+      if (new Date(controller.scheduledTime).getUTCMinutes() < 10) {
+        ctx.waitUntil(watchXCredits(env).catch((e: unknown) => console.error("[social0-cron] x-credits", String(e))));
+      }
     }
 
     for (const job of jobs) {
