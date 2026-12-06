@@ -13,6 +13,7 @@ export type CreateTwitterTweetPayload = {
   reply?: { in_reply_to_tweet_id: string };
   made_with_ai?: boolean;
   paid_partnership?: boolean;
+  reply_settings?: "following" | "mentionedUsers";
 };
 
 export type CreateTwitterTweetResult = {

@@ -188,7 +188,7 @@ export async function publishToYouTube(
   const videoMimeType = videoEntry.mimeType || "video/mp4";
   const meta = post.metadata as
     | {
-        youtube?: { title?: string };
+        youtube?: { title?: string; privacy?: string; madeForKids?: boolean; tags?: unknown };
         video?: { durationSeconds?: number; isVertical?: boolean };
       }
     | undefined;
@@ -210,9 +210,17 @@ export async function publishToYouTube(
         : `${description}\n\n#Shorts`
       : description,
   };
+  const yt = meta?.youtube;
+  const privacyStatus =
+    yt?.privacy === "unlisted" || yt?.privacy === "private" ? yt.privacy : "public";
+  const tags = youtubeTags(yt?.tags);
   const metadata = {
-    snippet,
-    status: { privacyStatus: "public" as const },
+    snippet: { ...snippet, ...(tags.length ? { tags } : {}) },
+    status: {
+      privacyStatus,
+      // Unset = the channel's default audience setting.
+      ...(typeof yt?.madeForKids === "boolean" ? { selfDeclaredMadeForKids: yt.madeForKids } : {}),
+    },
   };
 
   const runUploadInit = (token: string) =>
@@ -312,3 +320,20 @@ export async function publishToYouTube(
   };
 }
 
+
+/** YouTube caps all tags together at 500 characters (a tag with a space counts its quotes). */
+export function youtubeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  let used = 0;
+  for (const t of raw) {
+    if (typeof t !== "string") continue;
+    const tag = t.replace(/^#/, "").replace(/[<>]/g, "").trim().slice(0, 100);
+    if (!tag || out.includes(tag)) continue;
+    const cost = tag.length + (tag.includes(" ") ? 2 : 0) + (out.length ? 1 : 0);
+    if (used + cost > 500) break;
+    out.push(tag);
+    used += cost;
+  }
+  return out;
+}

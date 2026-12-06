@@ -2,6 +2,8 @@
 export type XPostSettings = {
   madeWithAi: boolean;
   paidPartnership: boolean;
+  /** Who can reply to the first post. Unset = everyone. */
+  replySettings?: "following" | "mentionedUsers";
 };
 
 type XPostSettingsInlineProps = {

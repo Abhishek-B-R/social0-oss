@@ -15,6 +15,7 @@ import type {
   ComposerPart,
   SubmitAction,
 } from "./types";
+import { DEFAULT_YOUTUBE } from "./types";
 
 /** Separator the backend and old Threads form used between thread posts. */
 export const THREAD_SEPARATOR = "\n\n---\n\n";
@@ -29,6 +30,7 @@ export function emptyDraft(): ComposerDraft {
     pinterest: {},
     x: { madeWithAi: false, paidPartnership: false },
     youtubeTitle: "",
+    youtube: { ...DEFAULT_YOUTUBE, tags: [] },
     instagram: { isTrialReel: false },
     autoRepost: null,
     autoPlug: null,
@@ -116,6 +118,7 @@ export function buildMetadata(input: {
     metadata.x = {
       madeWithAi: draft.x.madeWithAi,
       paidPartnership: draft.x.paidPartnership,
+      ...(draft.x.replySettings ? { replySettings: draft.x.replySettings } : {}),
     };
   }
 
@@ -134,8 +137,14 @@ export function buildMetadata(input: {
   }
 
   const video = type === "video" ? draft.parts[0]?.media.find((m) => m.kind === "video") : null;
-  if (type === "video" && of("youtube").length > 0 && draft.youtubeTitle.trim()) {
-    metadata.youtube = { title: draft.youtubeTitle.trim().slice(0, 100) };
+  if (type === "video" && of("youtube").length > 0) {
+    const yt = draft.youtube ?? DEFAULT_YOUTUBE;
+    metadata.youtube = {
+      ...(draft.youtubeTitle.trim() ? { title: draft.youtubeTitle.trim().slice(0, 100) } : {}),
+      privacy: yt.privacy,
+      ...(yt.madeForKids !== null ? { madeForKids: yt.madeForKids } : {}),
+      ...(yt.tags.length ? { tags: yt.tags } : {}),
+    };
   }
   if (video && (video.durationSec ?? 0) > 0) {
     // Measured dimensions win; media restored from a saved post has none, so
@@ -152,14 +161,18 @@ export function buildMetadata(input: {
   // Reel cover / trial reel, per Instagram account. The publish pipeline
   // reads them from here on every path (publish now, scheduled, queue).
   const instagram = of("instagram");
-  if (type === "video" && instagram.length > 0) {
-    const coverImageUrl = draft.instagram.coverImageUrl?.trim();
+  if (type !== "threads" && type !== "text" && instagram.length > 0) {
+    const coverImageUrl = type === "video" ? draft.instagram.coverImageUrl?.trim() : undefined;
+    const firstComment = draft.instagram.firstComment?.trim();
+    const collaborators = draft.instagram.collaborators ?? [];
     metadata.instagram = Object.fromEntries(
       instagram.map((a) => [
         a.id,
         {
           ...(coverImageUrl ? { coverImageUrl } : {}),
-          isTrialReel: draft.instagram.isTrialReel,
+          isTrialReel: type === "video" && draft.instagram.isTrialReel,
+          ...(firstComment ? { firstComment: firstComment.slice(0, 2200) } : {}),
+          ...(collaborators.length ? { collaborators: collaborators.slice(0, 3) } : {}),
         },
       ]),
     );
@@ -386,11 +399,30 @@ export function draftFromPost(
     x: {
       madeWithAi: x?.madeWithAi === true,
       paidPartnership: x?.paidPartnership === true,
+      ...(x?.replySettings === "following" || x?.replySettings === "mentionedUsers"
+        ? { replySettings: x.replySettings }
+        : {}),
     },
     youtubeTitle: typeof youtube?.title === "string" ? youtube.title.slice(0, 100) : "",
+    youtube: {
+      privacy:
+        youtube?.privacy === "unlisted" || youtube?.privacy === "private" ? youtube.privacy : "public",
+      madeForKids: typeof youtube?.madeForKids === "boolean" ? youtube.madeForKids : null,
+      tags: Array.isArray(youtube?.tags)
+        ? (youtube.tags as unknown[]).filter((t): t is string => typeof t === "string")
+        : [],
+    },
     instagram: {
       ...(coverImageUrl ? { coverImageUrl } : {}),
       isTrialReel: igSaved?.isTrialReel === true,
+      ...(typeof igSaved?.firstComment === "string" ? { firstComment: igSaved.firstComment } : {}),
+      ...(Array.isArray(igSaved?.collaborators)
+        ? {
+            collaborators: (igSaved.collaborators as unknown[]).filter(
+              (c): c is string => typeof c === "string",
+            ),
+          }
+        : {}),
     },
     tiktokAutoAddMusic: meta.tiktokAutoAddMusic !== false,
     autoRepost,

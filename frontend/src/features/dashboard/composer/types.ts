@@ -48,7 +48,22 @@ export type ComposerPart = {
 export type InstagramReelConfig = {
   coverImageUrl?: string;
   isTrialReel: boolean;
+  /** Posted as a comment right after publishing (any post type). */
+  firstComment?: string;
+  /** Up to 3 usernames invited as collaborators. */
+  collaborators?: string[];
 };
+
+export type YouTubeVisibility = "public" | "unlisted" | "private";
+
+export type YouTubeSettings = {
+  privacy: YouTubeVisibility;
+  /** null = the channel's default audience setting. */
+  madeForKids: boolean | null;
+  tags: string[];
+};
+
+export const DEFAULT_YOUTUBE: YouTubeSettings = { privacy: "public", madeForKids: null, tags: [] };
 
 /** Everything the person edits. Serializable except `File`s. */
 export type ComposerDraft = {
@@ -70,6 +85,8 @@ export type ComposerDraft = {
   pinterest: Record<string, PinterestPostSettings>;
   x: XPostSettings;
   youtubeTitle: string;
+  /** Optional: older local autosaves don't have it. */
+  youtube?: YouTubeSettings;
   instagram: InstagramReelConfig;
   autoRepost: AutoResurfaceConfig | null;
   autoPlug: AutoPlugConfig | null;

@@ -15,6 +15,7 @@ import {
   uploadLinkedInVideo,
 } from "../lib/linkedin-media.js";
 import { publishToPlatform } from "../lib/publish-platforms/index.js";
+import { instagramCollaborators } from "../lib/publish-platforms/instagram.js";
 import type { PlatformPublishOptions } from "../lib/publish-platforms/types.js";
 import {
   isValidPostId,
@@ -994,8 +995,11 @@ export async function executePublish(
           (x as Record<string, unknown>)["madeWithAi"] === true;
         const paidPartnership =
           (x as Record<string, unknown>)["paidPartnership"] === true;
-        if (!madeWithAi && !paidPartnership) return null;
-        return { madeWithAi, paidPartnership };
+        const rs = (x as Record<string, unknown>)["replySettings"];
+        const replySettings: CreateTwitterTweetPayload["reply_settings"] =
+          rs === "following" || rs === "mentionedUsers" ? rs : undefined;
+        if (!madeWithAi && !paidPartnership && !replySettings) return null;
+        return { madeWithAi, paidPartnership, replySettings };
       })();
       const isUnsupportedXFlagError = (error: unknown) => {
         const message = getTwitterErrorMessage(error).toLowerCase();
@@ -1011,6 +1015,13 @@ export async function executePublish(
       // which throws `[unenv] https.request is not implemented yet!` on CF Workers.
       const sendTweet = async (payload: CreateTwitterTweetPayload) => {
         if (!xPostSettings) {
+          return createTwitterTweetFetch(payload, accessToken, accessSecret);
+        }
+        // Who can reply applies to the first post; thread parts are replies.
+        if (xPostSettings.replySettings && !payload.reply) {
+          payload = { ...payload, reply_settings: xPostSettings.replySettings };
+        }
+        if (!xPostSettings.madeWithAi && !xPostSettings.paidPartnership) {
           return createTwitterTweetFetch(payload, accessToken, accessSecret);
         }
         const payloadWithFlags: CreateTwitterTweetPayload = {
@@ -1603,6 +1614,12 @@ export async function executePublish(
               isTrialReel:
                 options?.instagramConfig?.isTrialReel === true ||
                 instagramMeta?.isTrialReel === true,
+              collaborators: instagramCollaborators(instagramMeta?.collaborators),
+              firstComment:
+                typeof instagramMeta?.firstComment === "string" &&
+                instagramMeta.firstComment.trim()
+                  ? instagramMeta.firstComment.trim().slice(0, 2200)
+                  : undefined,
             },
           };
         }

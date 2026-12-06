@@ -36,6 +36,8 @@ export type PlatformPublishOptions = {
   instagram?: {
     coverImageUrl?: string;
     isTrialReel: boolean;
+    collaborators?: string[];
+    firstComment?: string;
   };
   tiktok?: TikTokPlatformOptions;
 };

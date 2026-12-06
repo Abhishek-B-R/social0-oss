@@ -30,7 +30,10 @@ import type {
   ComposerContentType,
   ComposerDraft,
   SettingKey,
+  YouTubeSettings,
 } from "./types";
+import { DEFAULT_YOUTUBE } from "./types";
+import type { XPostSettings } from "@/components/XPostSettingsInline";
 
 const PRIVACY: Record<string, string> = {
   PUBLIC_TO_EVERYONE: "Public",
@@ -70,7 +73,7 @@ export function SettingsPills(props: Props) {
   const pins = of("pinterest");
   const xs = of("twitter_x");
   const showYouTube = type === "video" && of("youtube").length > 0;
-  const showInstagram = type === "video" && of("instagram").length > 0;
+  const showInstagram = type !== "text" && type !== "threads" && of("instagram").length > 0;
 
   const tiktokRef = useRef<HTMLButtonElement>(null);
   const xRef = useRef<HTMLButtonElement>(null);
@@ -110,7 +113,8 @@ export function SettingsPills(props: Props) {
       draft.x.madeWithAi ? "Made with AI" : null,
       draft.x.paidPartnership ? "Paid partnership" : null,
     ].filter(Boolean);
-    return bits.length ? `X: ${bits.join(" · ")}` : "X labels";
+    if (draft.x.replySettings) bits.push(REPLY_LABEL[draft.x.replySettings]);
+    return bits.length ? `X: ${bits.join(" · ")}` : "X settings";
   })();
 
   const plug = draft.autoPlug;
@@ -142,11 +146,7 @@ export function SettingsPills(props: Props) {
         <Pill
           refEl={youtubeRef}
           icon={<NetworkIcon network="youtube" size={12} label="" />}
-          label={
-            draft.youtubeTitle.trim()
-              ? `YouTube title: ${truncate(draft.youtubeTitle.trim(), 28)}`
-              : "YouTube title"
-          }
+          label={youtubeLabel(draft)}
           active={open === "youtube"}
           onClick={() => toggle("youtube")}
         />
@@ -157,9 +157,13 @@ export function SettingsPills(props: Props) {
           icon={<NetworkIcon network="instagram" size={12} label="" />}
           label={
             [
-              draft.instagram.coverImageUrl ? "Cover set" : null,
-              draft.instagram.isTrialReel ? "Trial reel" : null,
-            ].filter(Boolean).join(" · ") || "Instagram reel"
+              type === "video" && draft.instagram.coverImageUrl ? "Cover set" : null,
+              type === "video" && draft.instagram.isTrialReel ? "Trial reel" : null,
+              draft.instagram.firstComment?.trim() ? "First comment" : null,
+              draft.instagram.collaborators?.length
+                ? `${draft.instagram.collaborators.length} collaborator${draft.instagram.collaborators.length > 1 ? "s" : ""}`
+                : null,
+            ].filter(Boolean).join(" · ") || "Instagram settings"
           }
           active={open === "instagram"}
           onClick={() => toggle("instagram")}
@@ -244,16 +248,23 @@ export function SettingsPills(props: Props) {
           }
         />
       </Popover>
-      <Popover open={open === "x" && xs.length > 0} onClose={close} anchorRef={xRef} title="X labels" width={340}>
+      <Popover open={open === "x" && xs.length > 0} onClose={close} anchorRef={xRef} title="X settings" width={340}>
         <XPostSettingsInline value={draft.x} onChange={(x) => update({ x })} isVisible />
+        <XReplyPicker value={draft.x} onChange={(x) => update({ x })} />
       </Popover>
-      <Popover open={open === "youtube" && showYouTube} onClose={close} anchorRef={youtubeRef} title="YouTube title" width={360}>
-        <YouTubePanel value={draft.youtubeTitle} onChange={(youtubeTitle) => update({ youtubeTitle })} />
+      <Popover open={open === "youtube" && showYouTube} onClose={close} anchorRef={youtubeRef} title="YouTube" width={380}>
+        <YouTubePanel
+          title={draft.youtubeTitle}
+          onTitle={(youtubeTitle) => update({ youtubeTitle })}
+          value={draft.youtube ?? DEFAULT_YOUTUBE}
+          onChange={(youtube) => update({ youtube })}
+        />
       </Popover>
-      <Popover open={open === "instagram" && showInstagram} onClose={close} anchorRef={instagramRef} title="Instagram reel" width={380}>
+      <Popover open={open === "instagram" && showInstagram} onClose={close} anchorRef={instagramRef} title="Instagram" width={380}>
         <InstagramPanel
           value={draft.instagram}
           onChange={(instagram) => update({ instagram })}
+          isReel={type === "video"}
         />
       </Popover>
 
@@ -286,6 +297,82 @@ export function SettingsPills(props: Props) {
           use24HourTimeFormat={props.use24h}
         />
       ) : null}
+    </div>
+  );
+}
+
+const REPLY_LABEL: Record<NonNullable<XPostSettings["replySettings"]>, string> = {
+  following: "Replies: people you follow",
+  mentionedUsers: "Replies: mentioned only",
+};
+
+const VISIBILITY_LABEL: Record<YouTubeSettings["privacy"], string> = {
+  public: "Public",
+  unlisted: "Unlisted",
+  private: "Private",
+};
+
+function youtubeLabel(draft: ComposerDraft) {
+  const yt = draft.youtube ?? DEFAULT_YOUTUBE;
+  const title = draft.youtubeTitle.trim();
+  return `YouTube: ${VISIBILITY_LABEL[yt.privacy]}${title ? ` · ${truncate(title, 24)}` : ""}`;
+}
+
+/** "a, #b,  c" → ["a", "b", "c"] (deduped). */
+function splitList(text: string, strip: RegExp): string[] {
+  return [...new Set(text.split(",").map((t) => t.trim().replace(strip, "")).filter(Boolean))];
+}
+
+const inputClass =
+  "h-9 w-full rounded-lg border border-input bg-bg px-3 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
+
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="grid grid-flow-col gap-1 rounded-lg bg-bg-muted p-1">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "h-7 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+            value === o.value ? "bg-bg text-text shadow-sm" : "text-text-muted hover:text-text",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function XReplyPicker({ value, onChange }: { value: XPostSettings; onChange: (v: XPostSettings) => void }) {
+  return (
+    <div className="space-y-1.5 border-t border-border pt-3">
+      <p className="text-sm font-medium text-text">Who can reply</p>
+      <Segmented
+        label="Who can reply"
+        value={value.replySettings ?? "everyone"}
+        onChange={(v) => onChange({ ...value, replySettings: v === "everyone" ? undefined : v })}
+        options={[
+          { value: "everyone", label: "Everyone" },
+          { value: "following", label: "People you follow" },
+          { value: "mentionedUsers", label: "Mentioned only" },
+        ]}
+      />
+      <p className="text-xs text-text-muted">Applies to the first post of a thread.</p>
     </div>
   );
 }
@@ -520,23 +607,82 @@ function PinterestPanel({
   );
 }
 
-function YouTubePanel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function YouTubePanel({
+  title,
+  onTitle,
+  value,
+  onChange,
+}: {
+  title: string;
+  onTitle: (v: string) => void;
+  value: YouTubeSettings;
+  onChange: (v: YouTubeSettings) => void;
+}) {
+  const [tagText, setTagText] = useState(value.tags.join(", "));
   return (
-    <div className="space-y-1.5">
-      <label htmlFor="composer-youtube-title" className="text-sm font-medium text-text">
-        Video title
-      </label>
-      <input
-        id="composer-youtube-title"
-        value={value}
-        maxLength={100}
-        onChange={(e) => onChange(e.target.value.slice(0, 100))}
-        placeholder="Defaults to the start of your caption"
-        className="h-9 w-full rounded-lg border border-input bg-bg px-3 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-      />
-      <p className="text-right text-xs text-text-muted tabular-nums">
-        {100 - value.length}/100 characters left
-      </p>
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <label htmlFor="composer-youtube-title" className="text-sm font-medium text-text">
+          Video title
+        </label>
+        <input
+          id="composer-youtube-title"
+          value={title}
+          maxLength={100}
+          onChange={(e) => onTitle(e.target.value.slice(0, 100))}
+          placeholder="Defaults to the start of your caption"
+          className={inputClass}
+        />
+        <p className="text-right text-xs text-text-muted tabular-nums">
+          {100 - title.length}/100 characters left
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-sm font-medium text-text">Visibility</p>
+        <Segmented
+          label="Visibility"
+          value={value.privacy}
+          onChange={(privacy) => onChange({ ...value, privacy })}
+          options={[
+            { value: "public", label: "Public" },
+            { value: "unlisted", label: "Unlisted" },
+            { value: "private", label: "Private" },
+          ]}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-sm font-medium text-text">Made for kids?</p>
+        <Segmented
+          label="Made for kids"
+          value={value.madeForKids === null ? "default" : value.madeForKids ? "yes" : "no"}
+          onChange={(v) => onChange({ ...value, madeForKids: v === "default" ? null : v === "yes" })}
+          options={[
+            { value: "default", label: "Channel default" },
+            { value: "no", label: "No" },
+            { value: "yes", label: "Yes" },
+          ]}
+        />
+        <p className="text-xs text-text-muted">
+          YouTube requires this by law (COPPA). &quot;Yes&quot; turns off comments and
+          personalized ads.
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="composer-youtube-tags" className="text-sm font-medium text-text">
+          Tags
+        </label>
+        <input
+          id="composer-youtube-tags"
+          value={tagText}
+          onChange={(e) => {
+            setTagText(e.target.value);
+            onChange({ ...value, tags: splitList(e.target.value, /^#/) });
+          }}
+          placeholder="tutorial, social media, scheduling"
+          className={inputClass}
+        />
+        <p className="text-xs text-text-muted">Separate with commas. Helps YouTube search.</p>
+      </div>
     </div>
   );
 }
@@ -544,9 +690,65 @@ function YouTubePanel({ value, onChange }: { value: string; onChange: (v: string
 function InstagramPanel({
   value,
   onChange,
+  isReel,
 }: {
   value: ComposerDraft["instagram"];
   onChange: (v: ComposerDraft["instagram"]) => void;
+  isReel: boolean;
+}) {
+  const [collabText, setCollabText] = useState((value.collaborators ?? []).map((c) => `@${c}`).join(", "));
+  const collabs = value.collaborators ?? [];
+  const extras = (
+    <>
+      <div className="space-y-1.5">
+        <label htmlFor="composer-ig-first-comment" className="text-sm font-medium text-text">
+          First comment
+        </label>
+        <textarea
+          id="composer-ig-first-comment"
+          value={value.firstComment ?? ""}
+          maxLength={2200}
+          rows={3}
+          onChange={(e) => onChange({ ...value, firstComment: e.target.value.slice(0, 2200) })}
+          placeholder="Hashtags or a link, posted as a comment right after publishing"
+          className="w-full rounded-lg border border-input bg-bg px-3 py-2 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="composer-ig-collabs" className="text-sm font-medium text-text">
+          Collaborators
+        </label>
+        <input
+          id="composer-ig-collabs"
+          value={collabText}
+          onChange={(e) => {
+            setCollabText(e.target.value);
+            onChange({ ...value, collaborators: splitList(e.target.value, /^@/).map((c) => c.toLowerCase()) });
+          }}
+          placeholder="@username, @another"
+          className={inputClass}
+          aria-invalid={collabs.length > 3}
+        />
+        <p className={cn("text-xs", collabs.length > 3 ? "text-danger" : "text-text-muted")}>
+          {collabs.length > 3
+            ? "Instagram allows up to 3 collaborators. Only the first 3 get an invite."
+            : "Up to 3 public accounts. They get an invite to show the post on their profile."}
+        </p>
+      </div>
+    </>
+  );
+  if (!isReel) return <div className="space-y-4">{extras}</div>;
+  return <ReelPanel value={value} onChange={onChange} extras={extras} />;
+}
+
+function ReelPanel({
+  value,
+  onChange,
+  extras,
+}: {
+  value: ComposerDraft["instagram"];
+  onChange: (v: ComposerDraft["instagram"]) => void;
+  extras: ReactNode;
 }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -642,10 +844,7 @@ function InstagramPanel({
         description="Show it to non-followers first before sharing with everyone."
         className="border-t border-border pt-3"
       />
-      <p className="text-xs text-text-muted">
-        These apply when you publish now. Scheduled reels use the video&apos;s
-        own cover.
-      </p>
+      <div className="space-y-4 border-t border-border pt-3">{extras}</div>
     </div>
   );
 }

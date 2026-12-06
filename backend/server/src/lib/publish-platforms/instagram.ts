@@ -6,16 +6,33 @@ import { publishLog } from "@/lib/publish-log";
 
 import { truncate } from "@/lib/publish-validation";
 import { resolveInstagramProfileUrl } from "@/lib/platform-view-url";
-import type { Post, Pub, PublishPlatformResult } from "./types";
+import type { PlatformPublishOptions, Post, Pub, PublishPlatformResult } from "./types";
 import { sleep } from "./helpers";
 import { getOrderedMediaWithUrls } from "./media";
+
+/** Up to 3 public usernames, "@" stripped (Instagram's limit for collab invites). */
+export function instagramCollaborators(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const names = [
+    ...new Set(
+      raw
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim().replace(/^@/, "").toLowerCase())
+        .filter((v) => /^[a-z0-9._]{1,30}$/.test(v)),
+    ),
+  ].slice(0, 3);
+  return names.length ? names : undefined;
+}
 
 export async function publishToInstagram(
   pub: Pub,
   post: Post,
   accessToken: string,
-  instagramOptions?: { coverImageUrl?: string; isTrialReel: boolean },
+  instagramOptions?: PlatformPublishOptions["instagram"],
 ): Promise<PublishPlatformResult> {
+  const collaborators = instagramOptions?.collaborators?.length
+    ? instagramOptions.collaborators
+    : undefined;
   const igUserId = pub.platformUserId;
   publishLog.info("🔍 Instagram publish attempt:", { igUserId });
   const caption = truncate(post.finalContent?.trim() ?? "", 2200);
@@ -158,6 +175,7 @@ export async function publishToInstagram(
           media_type: "CAROUSEL",
           children: containerIds.join(","),
           caption: caption || undefined,
+          collaborators,
         }),
       },
     );
@@ -187,9 +205,11 @@ export async function publishToInstagram(
     const containerBody: {
       caption?: string;
       image_url?: string;
+      collaborators?: string[];
     } = {
       image_url: imageUrl,
       caption: caption || undefined,
+      collaborators,
     };
 
     const containerRes = await fetch(
@@ -232,10 +252,12 @@ export async function publishToInstagram(
       media_type?: string;
       cover_url?: string;
       share_to_feed?: boolean;
+      collaborators?: string[];
     } = {
       video_url: videoUrl,
       media_type: "REELS", // Videos must be posted as Reels
       caption: caption || undefined,
+      collaborators,
     };
     if (instagramOptions?.coverImageUrl) {
       containerBody.cover_url = instagramOptions.coverImageUrl;
@@ -507,6 +529,33 @@ export async function publishToInstagram(
   const platformPostUrl = publishData.id
     ? await fetchInstagramPermalink(publishData.id, accessToken, profileFallback)
     : profileFallback;
+
+  // The post is live: a failed first comment is logged, never a failed post.
+  const firstComment = instagramOptions?.firstComment?.trim();
+  if (publishData.id && firstComment) {
+    try {
+      const res = await fetch(
+        `https://graph.instagram.com/v21.0/${publishData.id}/comments`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ message: firstComment.slice(0, 2200) }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      if (!res.ok) {
+        publishLog.error("Instagram first comment failed:", {
+          status: res.status,
+          body: (await res.text().catch(() => "")).slice(0, 300),
+        });
+      }
+    } catch (err) {
+      publishLog.error("Instagram first comment failed:", String(err));
+    }
+  }
 
   publishLog.info("✅ Instagram post published successfully:", {
     postId: publishData.id,

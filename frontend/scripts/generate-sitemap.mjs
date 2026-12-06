@@ -644,14 +644,10 @@ const entries = [
   { loc: `${base}/about`, changefreq: "monthly", priority: "0.6" },
   { loc: `${base}/contact`, changefreq: "monthly", priority: "0.6" },
   { loc: `${base}/developers`, changefreq: "weekly", priority: "0.8" },
-  { loc: `${base}/developers.md`, changefreq: "weekly", priority: "0.7" },
-  { loc: `${base}/auth.md`, changefreq: "monthly", priority: "0.6" },
-  { loc: `${base}/openapi.json`, changefreq: "weekly", priority: "0.7" },
   { loc: `${base}/privacy`, changefreq: "monthly", priority: "0.3" },
   { loc: `${base}/terms`, changefreq: "monthly", priority: "0.3" },
   { loc: `${base}/refund`, changefreq: "monthly", priority: "0.3" },
   { loc: `${base}/data-deletion`, changefreq: "monthly", priority: "0.2" },
-  { loc: `${base}/llms.txt`, changefreq: "weekly", priority: "0.4" },
 ];
 
 if (PSEO_PAGES_ENABLED) {

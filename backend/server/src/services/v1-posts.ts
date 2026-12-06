@@ -282,6 +282,20 @@ function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | un
   return undefined;
 }
 
+/** A string array, or a comma-separated string. */
+function readStringList(obj: Record<string, unknown>, keys: string[]): string[] | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : null;
+    if (!list) continue;
+    return list
+      .filter((v): v is string => typeof v === "string")
+      .map((v) => v.trim())
+      .filter(Boolean);
+  }
+  return undefined;
+}
+
 function readMediaIds(obj: Record<string, unknown>): string[] | undefined {
   const value = obj.media ?? obj.media_ids ?? obj.mediaIds;
   if (!Array.isArray(value)) return undefined;
@@ -438,18 +452,46 @@ async function compilePlatformOptions(input: {
   }
 
   const youtube = platformOption(options, "youtube");
-  const youtubeTitle = youtube ? readString(youtube, ["title", "video_title"]) : undefined;
-  if (youtubeTitle) metadata.youtube = { ...(asRecord(metadata.youtube) ?? {}), title: youtubeTitle.slice(0, 100) };
+  if (youtube) {
+    const title = readString(youtube, ["title", "video_title"]);
+    const privacy = readString(youtube, ["privacy", "privacy_status", "privacyStatus", "visibility"])?.toLowerCase();
+    if (privacy && !["public", "unlisted", "private"].includes(privacy)) {
+      return { ok: false, error: "youtube.privacy must be public, unlisted or private" };
+    }
+    const madeForKids = readBoolean(youtube, ["made_for_kids", "madeForKids", "self_declared_made_for_kids"]);
+    const tags = readStringList(youtube, ["tags"]);
+    const yt = {
+      ...(asRecord(metadata.youtube) ?? {}),
+      ...(title ? { title: title.slice(0, 100) } : {}),
+      ...(privacy ? { privacy } : {}),
+      ...(madeForKids !== undefined ? { madeForKids } : {}),
+      ...(tags ? { tags } : {}),
+    };
+    if (Object.keys(yt).length > 0) metadata.youtube = yt;
+  }
 
   const x = platformOption(options, "twitter_x", "twitter", "x");
   if (x) {
     const madeWithAi = readBoolean(x, ["madeWithAi", "made_with_ai", "is_ai_generated", "ai_generated"]);
     const paidPartnership = readBoolean(x, ["paidPartnership", "paid_partnership"]);
-    if (madeWithAi !== undefined || paidPartnership !== undefined) {
+    const rawReply = readString(x, ["reply_settings", "replySettings", "who_can_reply"]);
+    const replySettings =
+      rawReply === undefined || rawReply === "everyone"
+        ? undefined
+        : rawReply === "following" || rawReply === "mentionedUsers"
+          ? rawReply
+          : rawReply === "mentioned_users" || rawReply === "mentioned"
+            ? "mentionedUsers"
+            : null;
+    if (replySettings === null) {
+      return { ok: false, error: "x.reply_settings must be everyone, following or mentionedUsers" };
+    }
+    if (madeWithAi !== undefined || paidPartnership !== undefined || replySettings) {
       metadata.x = {
         ...(asRecord(metadata.x) ?? {}),
         ...(madeWithAi !== undefined ? { madeWithAi } : {}),
         ...(paidPartnership !== undefined ? { paidPartnership } : {}),
+        ...(replySettings ? { replySettings } : {}),
       };
     }
   }
@@ -493,11 +535,18 @@ async function compilePlatformOptions(input: {
       const accountConfig = optionForAccount(instagram, account.id);
       const coverImageUrl = readString(accountConfig, ["cover_image_url", "coverImageUrl", "cover_url", "coverUrl"]);
       const isTrialReel = readBoolean(accountConfig, ["trial_reel", "trialReel", "isTrialReel"]);
-      if (coverImageUrl || isTrialReel !== undefined) {
+      const firstComment = readString(accountConfig, ["first_comment", "firstComment"]);
+      const collaborators = readStringList(accountConfig, ["collaborators"]);
+      if (collaborators && collaborators.length > 3) {
+        return { ok: false, error: "instagram.collaborators allows at most 3 usernames" };
+      }
+      if (coverImageUrl || isTrialReel !== undefined || firstComment || collaborators) {
         instagramMeta[account.id] = {
           ...(asRecord(instagramMeta[account.id]) ?? {}),
           ...(coverImageUrl ? { coverImageUrl } : {}),
           ...(isTrialReel !== undefined ? { isTrialReel } : {}),
+          ...(firstComment ? { firstComment: firstComment.slice(0, 2200) } : {}),
+          ...(collaborators ? { collaborators } : {}),
         };
       }
     }
