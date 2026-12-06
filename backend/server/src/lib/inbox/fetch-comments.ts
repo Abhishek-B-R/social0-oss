@@ -36,6 +36,7 @@ import {
 } from "./types.js";
 import { isGonePlatformPost } from "./fetch-errors.js";
 import { nestMentionReplies } from "./mention-nest.js";
+import { LINKEDIN_API_VERSION } from "../analytics/fetch-platform-metrics.js";
 import { blueskySession, blueskySessionAfter401 } from "./bluesky-session.js";
 import {
   parseBskyViewEmbed,
@@ -980,7 +981,7 @@ async function fetchLinkedIn(
   const url = `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(urn)}/comments`;
   const { ok, data, status } = await jsonGet(url, {
     Authorization: `Bearer ${input.accessToken}`,
-    "LinkedIn-Version": "202411",
+    "LinkedIn-Version": LINKEDIN_API_VERSION,
     "X-Restli-Protocol-Version": "2.0.0",
   });
   if (!ok) {

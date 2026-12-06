@@ -14,13 +14,11 @@ import Link from "@/components/AppLink";
 import { Meter, NetworkIcon, networkLabel } from "@/components/app";
 import { PRE_CONNECT } from "@/lib/preconnect";
 import { signInUrl } from "@/lib/sign-in-url";
-import { cn } from "@/lib/utils";
 import { invalidateTeamRoomQueries } from "@/lib/team-query-keys";
 import {
   NETWORK_ACCOUNT_TYPES,
   NETWORK_IDS,
   connectUrl,
-  instagramFacebookConnectUrl,
   type NetworkId,
 } from "./accounts-model";
 import { connectBluesky } from "./use-account-details";
@@ -241,7 +239,6 @@ function NetworkStep({
 }) {
   const name = networkLabel(network);
   const [redirecting, setRedirecting] = useState(false);
-  const [igMethod, setIgMethod] = useState<"direct" | "facebook-page">("direct");
   const pre = PRE_CONNECT[network];
 
   const go = (url: string) => {
@@ -297,38 +294,19 @@ function NetworkStep({
     return (
       <>
         {header}
+        {/* shortcut: the Facebook Page method is hidden because publishing, inbox and
+            analytics only call graph.instagram.com (Instagram-login tokens); bring it back
+            once they branch on connectionMethod and use graph.facebook.com. */}
         <p className="text-sm text-text-muted">
-          Instagram must be a Business or Creator account. Pick how it's set up:
+          Sign in with your Instagram Business or Creator account. Personal accounts
+          can switch for free in the Instagram app (Settings, Account type and tools).
         </p>
-        <div role="radiogroup" aria-label="How to connect Instagram" className="space-y-2">
-          <MethodCard
-            selected={igMethod === "direct"}
-            onSelect={() => setIgMethod("direct")}
-            title="Instagram login"
-            badge="Recommended"
-            body="Sign in with your Instagram Business or Creator account. Your Instagram account must be linked to a Facebook Page."
-          />
-          <MethodCard
-            selected={igMethod === "facebook-page"}
-            onSelect={() => setIgMethod("facebook-page")}
-            title="Through a Facebook Page"
-            body="Sign in with Facebook and pick the Page your Instagram is linked to. Best if you manage several Pages with Instagram accounts."
-          />
-        </div>
         <WhatWeDo />
         <StepActions
           onCancel={onClose}
           redirecting={redirecting}
-          continueLabel={
-            igMethod === "direct" ? "Continue to Instagram" : "Continue to Facebook"
-          }
-          onContinue={() =>
-            go(
-              igMethod === "direct"
-                ? connectUrl("instagram", returnTo)
-                : instagramFacebookConnectUrl(returnTo),
-            )
-          }
+          continueLabel="Continue to Instagram"
+          onContinue={() => go(connectUrl("instagram", returnTo))}
         />
       </>
     );
@@ -356,56 +334,6 @@ function NetworkStep({
         onContinue={() => go(connectUrl(network, returnTo))}
       />
     </>
-  );
-}
-
-function MethodCard({
-  selected,
-  onSelect,
-  title,
-  body,
-  badge,
-}: {
-  selected: boolean;
-  onSelect: () => void;
-  title: string;
-  body: string;
-  badge?: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      className={cn(
-        "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
-        selected
-          ? "border-text bg-bg-subtle"
-          : "border-border bg-bg-elevated hover:border-text-subtle",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
-          selected ? "border-text" : "border-border",
-        )}
-      >
-        {selected ? <span className="size-2 rounded-full bg-text" /> : null}
-      </span>
-      <span className="min-w-0">
-        <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
-          {title}
-          {badge ? (
-            <span className="text-xs font-normal text-text-muted">
-              {badge}
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-0.5 block text-xs text-text-muted">{body}</span>
-      </span>
-    </button>
   );
 }
 

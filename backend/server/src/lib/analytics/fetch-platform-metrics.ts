@@ -115,7 +115,8 @@ function pick(...vals: Array<number | undefined>): number | undefined {
  * Meta auto-upgrades expired versions, so bump only after re-checking metrics.
  */
 export const GRAPH_API_VERSION = "v21.0";
-export const LINKEDIN_API_VERSION = "202411";
+// LinkedIn retires versions after about a year ("NONEXISTENT_VERSION", 426); 202611 checked live 2026-12-06.
+export const LINKEDIN_API_VERSION = "202611";
 
 /** Dead-token result: rides the existing reconnect path (see platform-auth-errors.ts). */
 function expiredResult(platformLabel: string): PlatformFetchResult {
