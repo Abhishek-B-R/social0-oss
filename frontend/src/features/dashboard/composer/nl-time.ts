@@ -1,4 +1,4 @@
-import { fromZonedTime, toZonedTime } from "date-fns-tz";
+import { fromZonedTime, getTimezoneOffset, toZonedTime } from "date-fns-tz";
 
 /**
  * Small natural-language time parser for the schedule popover.
@@ -87,43 +87,39 @@ export function parseNaturalTime(
   if (!time) {
     if (day && sameDay(day, today)) {
       // "today" alone: the next whole hour.
-      const next = new Date(wallNow);
-      next.setMinutes(0, 0, 0);
-      next.setHours(next.getHours() + 1);
-      return fromZonedTime(next, tz);
+      return fromWall(
+        tz,
+        wallNow.getFullYear(),
+        wallNow.getMonth(),
+        wallNow.getDate(),
+        wallNow.getHours() + 1,
+        0,
+      );
     }
     time = { h: defaultHour, m: 0 };
   }
 
-  let wall: Date;
-  if (day) {
-    wall = new Date(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate(),
+  const base = day ?? today;
+  const at = fromWall(
+    tz,
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    time.h,
+    time.m,
+  );
+  // Only a time: the next time the clock reads that.
+  if (!day && at.getTime() <= now.getTime()) {
+    return fromWall(
+      tz,
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() + 1,
       time.h,
       time.m,
     );
-  } else {
-    wall = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate(),
-      time.h,
-      time.m,
-    );
-    // Only a time: the next time the clock reads that.
-    if (wall.getTime() <= wallNow.getTime()) {
-      wall = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate() + 1,
-        time.h,
-        time.m,
-      );
-    }
   }
-  return fromZonedTime(wall, tz);
+  return at;
 }
 
 const TIME_WORDS: ReadonlyArray<readonly [string, number]> = [
@@ -402,19 +398,29 @@ export function timezoneWithOffset(tz: string): string {
   }
 }
 
-/** Wall-clock pieces of an instant in a zone, for the calendar + time inputs. */
+/**
+ * Wall-clock pieces of an instant in a zone, for the calendar + time inputs.
+ * Read from UTC getters so the browser's own zone (and its DST gaps) never
+ * applies: the profile zone is often not the browser's.
+ */
 export function wallParts(at: Date, tz: string) {
-  const w = toZonedTime(at, safeTimezone(tz));
+  const zone = safeTimezone(tz);
+  const w = new Date(at.getTime() + getTimezoneOffset(zone, at));
   return {
-    year: w.getFullYear(),
-    month: w.getMonth(),
-    day: w.getDate(),
-    hour: w.getHours(),
-    minute: w.getMinutes(),
+    year: w.getUTCFullYear(),
+    month: w.getUTCMonth(),
+    day: w.getUTCDate(),
+    hour: w.getUTCHours(),
+    minute: w.getUTCMinutes(),
   };
 }
 
-/** Instant for a wall-clock date + time in a zone. */
+/**
+ * Instant for a wall-clock date + time in a zone. Out-of-range parts roll
+ * over (day 32 → next month). Goes through a zone-less ISO string: a local
+ * `new Date(y, m, d, h, min)` moves 02:30 to 03:30 when that hour is in the
+ * browser's DST gap, even though it exists in `tz`.
+ */
 export function fromWall(
   tz: string,
   year: number,
@@ -423,8 +429,6 @@ export function fromWall(
   hour: number,
   minute: number,
 ): Date {
-  return fromZonedTime(
-    new Date(year, month, day, hour, minute, 0, 0),
-    safeTimezone(tz),
-  );
+  const wall = new Date(Date.UTC(year, month, day, hour, minute, 0, 0));
+  return fromZonedTime(wall.toISOString().slice(0, 23), safeTimezone(tz));
 }

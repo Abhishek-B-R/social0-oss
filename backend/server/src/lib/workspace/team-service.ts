@@ -1090,6 +1090,15 @@ export async function updateMemberRole(
     .set({ role: roleRaw, updatedAt: new Date() })
     .where(eq(teamMembers.id, memberId));
 
+  const canStillInvite = permissionsForRole(roleRaw, {
+    isOwner: false,
+    teamsEnabled: true,
+    inWorkspace: true,
+  }).has("invite_users");
+  if (!canStillInvite) {
+    await revokePendingInvitationsFrom(member.teamId, member.userId);
+  }
+
   await invalidateTeamMembersCache(member.teamId);
 
   const memberUser = await db.query.user.findFirst({
@@ -1107,6 +1116,29 @@ export async function updateMemberRole(
       // non-blocking
     }
   }
+}
+
+/**
+ * Revoke the pending invitations a teammate sent, once they lose the right to
+ * invite (removed, or demoted below it). Otherwise an admin who expected to be
+ * removed could invite another address of their own as admin and accept it
+ * afterwards to walk back in.
+ */
+async function revokePendingInvitationsFrom(
+  teamId: string,
+  inviterUserId: string,
+): Promise<void> {
+  await db
+    .update(teamInvitations)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(teamInvitations.teamId, teamId),
+        eq(teamInvitations.invitedByUserId, inviterUserId),
+        isNull(teamInvitations.acceptedAt),
+        isNull(teamInvitations.revokedAt),
+      ),
+    );
 }
 
 export async function removeMember(
@@ -1135,6 +1167,7 @@ export async function removeMember(
   });
 
   await db.delete(teamMembers).where(eq(teamMembers.id, memberId));
+  await revokePendingInvitationsFrom(member.teamId, member.userId);
 
   await invalidateTeamMembersCache(member.teamId);
 
@@ -2600,14 +2633,11 @@ export async function moveConnectedAccountToWorkspace(
   }
 
   try {
-    await db
-      .update(connectedAccounts)
-      .set({
-        workspaceId: targetWorkspaceId,
-        userId: nextUserId,
-        updatedAt: new Date(),
-      })
-      .where(eq(connectedAccounts.id, account.id));
+    const { moveConnectedAccountRow } = await import("../delete-connected-account.js");
+    await moveConnectedAccountRow(account.id, {
+      userId: nextUserId,
+      workspaceId: targetWorkspaceId,
+    });
   } catch (err) {
     const pgCode =
       err && typeof err === "object" && "cause" in err

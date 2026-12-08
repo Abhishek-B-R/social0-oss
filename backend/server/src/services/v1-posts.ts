@@ -10,7 +10,13 @@ import {
   posts,
 } from "../db/schema.js";
 import { releaseFreePost, reserveFreePost } from "../lib/plan-limits.js";
-import { getPostDetail } from "../lib/posts-list/posts-list-data.js";
+import {
+  getPostDetail,
+  likePattern,
+  normalizePostsQuery,
+} from "../lib/posts-list/posts-list-data.js";
+import { clampInt } from "../lib/coerce-number.js";
+import { postStatusEnum } from "../db/schema.js";
 import { getValidToken } from "../lib/token-refresh.js";
 import { isValidUUID } from "../lib/validation.js";
 import {
@@ -703,6 +709,15 @@ export async function v1CreateDraft(
   return { ok: true, id };
 }
 
+/** Deepest page a list call may ask for; past this OFFSET is just a full scan. */
+const V1_LIST_MAX_PAGE = 10_000;
+
+type PostStatus = (typeof postStatusEnum.enumValues)[number];
+
+function isPostStatus(value: string): value is PostStatus {
+  return (postStatusEnum.enumValues as readonly string[]).includes(value);
+}
+
 export async function v1ListPosts(
   { userId, workspaceId }: V1Scope,
   opts: {
@@ -714,18 +729,31 @@ export async function v1ListPosts(
     search?: string;
   },
 ) {
-  const page = Math.max(1, opts.page ?? 1);
-  const limit = Math.min(100, Math.max(1, opts.limit ?? 20));
+  // clampInt, not Math.max/min: those pass NaN (`?limit=abc`) straight
+  // through, and drizzle then drops LIMIT/OFFSET and returns every row.
+  const page = clampInt(opts.page, 1, V1_LIST_MAX_PAGE, 1);
+  const limit = clampInt(opts.limit, 1, 100, 20);
   const offset = (page - 1) * limit;
+
+  if (opts.status && !isPostStatus(opts.status)) {
+    return {
+      ok: false as const,
+      error: `status must be one of: ${postStatusEnum.enumValues.join(", ")}`,
+    };
+  }
+  if (opts.connectedAccountId && !isValidUUID(opts.connectedAccountId)) {
+    return { ok: false as const, error: "connected_account_id must be a UUID" };
+  }
 
   const conditions = [eq(posts.userId, userId), inWorkspace(posts.workspaceId, workspaceId)];
 
   if (opts.status) {
-    conditions.push(eq(posts.status, opts.status as typeof posts.status.enumValues[number]));
+    conditions.push(eq(posts.status, opts.status as PostStatus));
   }
 
-  if (opts.search?.trim()) {
-    const q = `%${opts.search.trim()}%`;
+  const search = normalizePostsQuery(opts.search);
+  if (search) {
+    const q = likePattern(search);
     conditions.push(
       or(
         ilike(posts.originalContent, q),
@@ -768,7 +796,8 @@ export async function v1ListPosts(
     })
     .from(posts)
     .where(where)
-    .orderBy(desc(posts.createdAt))
+    // id breaks createdAt ties, so offset pages never repeat or skip a post.
+    .orderBy(desc(posts.createdAt), desc(posts.id))
     .limit(limit)
     .offset(offset);
 

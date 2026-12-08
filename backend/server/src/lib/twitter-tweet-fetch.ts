@@ -16,8 +16,13 @@ export type CreateTwitterTweetPayload = {
   reply_settings?: "following" | "mentionedUsers";
 };
 
+/**
+ * `id` is missing when X answered 2xx but the body could not be read: the
+ * tweet is live all the same, so this is not an error (callers that need the
+ * id to go on, such as a thread, decide what to do).
+ */
 export type CreateTwitterTweetResult = {
-  data: { id: string; text?: string };
+  data: { id?: string; text?: string };
 };
 
 /**
@@ -50,22 +55,17 @@ export async function createTwitterTweetFetch(
     throw new Error(parseTwitterError(data, res.status));
   }
 
-  const tweet = data.data;
-  if (!tweet || typeof tweet !== "object") {
-    throw new Error("Twitter did not return tweet data");
-  }
-  const id = (tweet as Record<string, unknown>).id;
-  if (typeof id !== "string" || !id) {
-    throw new Error("Twitter did not return tweet ID");
-  }
-
+  // A 2xx means the tweet exists. Never throw from here on: the caller would
+  // record a live tweet as failed, and a Retry would post it a second time.
+  const tweet =
+    data.data && typeof data.data === "object"
+      ? (data.data as Record<string, unknown>)
+      : {};
+  const id = typeof tweet.id === "string" && tweet.id ? tweet.id : undefined;
   return {
     data: {
       id,
-      text:
-        typeof (tweet as Record<string, unknown>).text === "string"
-          ? ((tweet as Record<string, unknown>).text as string)
-          : undefined,
+      text: typeof tweet.text === "string" ? tweet.text : undefined,
     },
   };
 }

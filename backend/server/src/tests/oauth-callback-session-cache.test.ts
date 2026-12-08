@@ -57,3 +57,53 @@ describe("readCallbackSession", () => {
     expect(second.headers.get("cookie")).toBe("from-context=1");
   });
 });
+
+const { assertOAuthCallbackSession } = await import("../lib/oauth-callback-session.js");
+const { safeRedirect } = await import("../lib/redirect.js");
+const { verifyOAuthConnectBinding } = await import("../lib/oauth-connect-binding.js");
+const { resolveWorkspaceContext } = await import("../lib/workspace/context.js");
+
+describe("assertOAuthCallbackSession: who started the flow", () => {
+  const req = () => new Request("http://localhost/api/connect/youtube/callback");
+
+  beforeEach(() => {
+    getSession.mockReset();
+    vi.mocked(safeRedirect).mockReset();
+    vi.mocked(verifyOAuthConnectBinding).mockReset().mockResolvedValue(false);
+  });
+
+  /**
+   * The state carries the workspace owner even when a Teams admin starts the
+   * flow. An admin could send that link to the owner: the owner's session
+   * matched the state, and the owner's own account landed in the admin's
+   * workspace, usable by every member there.
+   */
+  it("refuses an owner finishing a flow a teammate started", async () => {
+    getSession.mockResolvedValue({ user: { id: "owner" } });
+    await assertOAuthCallbackSession(req(), "owner", "youtube", "admin");
+    expect(safeRedirect).toHaveBeenCalled();
+  });
+
+  it("still accepts the admin who started it (with the binding cookie)", async () => {
+    getSession.mockResolvedValue({ user: { id: "admin" } });
+    vi.mocked(resolveWorkspaceContext).mockResolvedValue({
+      permissions: new Set(["manage_connections"]),
+      resourceUserId: "owner",
+    } as never);
+    vi.mocked(verifyOAuthConnectBinding).mockResolvedValue(true);
+    await assertOAuthCallbackSession(req(), "owner", "youtube", "admin");
+    expect(safeRedirect).not.toHaveBeenCalled();
+  });
+
+  it("still accepts the owner finishing their own flow", async () => {
+    getSession.mockResolvedValue({ user: { id: "owner" } });
+    await assertOAuthCallbackSession(req(), "owner", "youtube", "owner");
+    expect(safeRedirect).not.toHaveBeenCalled();
+  });
+
+  it("keeps accepting a state minted before this field existed", async () => {
+    getSession.mockResolvedValue({ user: { id: "owner" } });
+    await assertOAuthCallbackSession(req(), "owner", "youtube");
+    expect(safeRedirect).not.toHaveBeenCalled();
+  });
+});

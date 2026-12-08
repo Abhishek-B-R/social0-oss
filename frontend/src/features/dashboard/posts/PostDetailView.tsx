@@ -522,7 +522,12 @@ export function PostDetailView({ postId }: { postId: string }) {
         { label: "Move to drafts", onSelect: unschedule, icon: <FileInput />, disabled: busy },
       );
     } else if (isPublishedish) {
-      menu.push({ label: "Post again", onSelect: () => void postAgain.run(post.id, { title: model.title }), icon: <Repeat /> });
+      menu.push({
+        label: "Post again",
+        onSelect: () => void postAgain.run(post.id, { title: model.title }),
+        icon: <Repeat />,
+        disabled: postAgain.loadingId === post.id,
+      });
     }
     if (failedPubs.length > 0) {
       // Same rows DeliveriesCard's "Retry failed" offers: not the ones whose

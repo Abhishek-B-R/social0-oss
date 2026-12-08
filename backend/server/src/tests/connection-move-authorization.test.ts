@@ -16,10 +16,20 @@ const { mockDb, mockGetSubscriptionForUser } = vi.hoisted(() => ({
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    transaction: vi.fn(),
   },
 }));
 
 vi.mock("../db/index.js", () => ({ db: mockDb }));
+vi.mock("../publish/finalize-post.js", () => ({ maybeFinalizePostPublish: vi.fn() }));
+// The move runs in a transaction: its account update goes through
+// `mockDb.update`, and the left-behind deliveries query finds none.
+mockDb.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+  fn({
+    update: (...args: unknown[]) => mockDb.update(...args),
+    select: () => ({ from: () => ({ innerJoin: () => ({ where: async () => [] }) }) }),
+  }),
+);
 vi.mock("../lib/subscription.js", () => ({
   getSubscriptionForUser: mockGetSubscriptionForUser,
 }));

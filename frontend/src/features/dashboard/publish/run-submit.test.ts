@@ -72,3 +72,60 @@ describe("runSubmit auto-repost", () => {
     expect(patches.flatMap((p) => p.notes ?? [])).toContain("Auto-repost: Upgrade to repost");
   });
 });
+
+/**
+ * A dropped connection or a 5xx can arrive after the server created (and
+ * enqueued) the post. Reporting it as a plain failure next to "Back to
+ * composer" invited a resubmit that published the post twice.
+ */
+describe("runSubmit when the save's outcome is unknown", () => {
+  const submit = (action: "now" | "schedule" | "draft") => {
+    const draft = emptyDraft();
+    draft.parts[0]!.text = "hello";
+    return runSubmit({
+      action,
+      mode: { kind: "new" } as never,
+      draft,
+      type: "text",
+      accounts: [x],
+      scheduledAt: action === "schedule" ? new Date(Date.now() + 3_600_000) : null,
+      queueSlotId: null,
+      basePath: "/dashboard",
+      queryClient: { invalidateQueries: vi.fn() } as unknown as QueryClient,
+      posthog: null,
+      reopen: () => {},
+    });
+  };
+  const failedError = (spy: ReturnType<typeof vi.spyOn>) =>
+    spy.mock.calls
+      .map((c) => c[1] as { phase?: string; error?: string })
+      .find((p) => p && typeof p === "object" && p.phase === "failed")?.error;
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(["now", "schedule"] as const)(
+    "warns that a %s post may already exist after a network error",
+    async (action) => {
+      mocks.createPost.mockRejectedValue(new TypeError("Failed to fetch"));
+      const spy = vi.spyOn(store, "updateTrayJob");
+      await submit(action);
+      expect(failedError(spy)).toMatch(/couldn.t confirm/i);
+    },
+  );
+
+  it("warns after a 5xx", async () => {
+    const { RpcHttpError } = await import("@/lib/rpc");
+    mocks.createPost.mockRejectedValue(new RpcHttpError("Bad gateway", 502));
+    const spy = vi.spyOn(store, "updateTrayJob");
+    await submit("now");
+    expect(failedError(spy)).toMatch(/couldn.t confirm/i);
+  });
+
+  it("keeps a definite refusal as is", async () => {
+    const { RpcHttpError } = await import("@/lib/rpc");
+    mocks.createPost.mockRejectedValue(new RpcHttpError("Free posts used up", 403));
+    const spy = vi.spyOn(store, "updateTrayJob");
+    await submit("now");
+    expect(failedError(spy)).toBe("Free posts used up");
+  });
+});

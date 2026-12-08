@@ -1,8 +1,14 @@
-import { and, eq, gte, like, sql } from "drizzle-orm";
+import { and, eq, gte, like } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { getValidToken } from "./token-refresh.js";
 import { connectedAccounts, postPublications, posts } from "../db/schema.js";
 import { TIKTOK_UNCONFIRMED_ERROR } from "./publish-platforms/tiktok.js";
+import {
+  POST_FINALIZED_KEY,
+  PUBLISH_WEBHOOK_SENT_KEY,
+  releasePostMetadataKey,
+} from "./post-metadata-claim.js";
+import { maybeFinalizePostPublish } from "../publish/finalize-post.js";
 import {
   parseTikTokJson,
   storedTikTokPostId,
@@ -50,19 +56,18 @@ async function fetchStatus(publishId: string, token: string): Promise<TikTokStat
   };
 }
 
-/** Post status from its publications, the same rule the publish workers use. */
-async function refreshPostStatus(postId: string): Promise<void> {
-  const [c] = await db
-    .select({
-      total: sql<number>`count(*)::int`,
-      published: sql<number>`count(*) filter (where ${postPublications.status} = 'published')::int`,
-      failed: sql<number>`count(*) filter (where ${postPublications.status} = 'failed')::int`,
-    })
-    .from(postPublications)
-    .where(eq(postPublications.postId, postId));
-  if (!c || c.total === 0 || c.published + c.failed < c.total) return;
-  const status = c.published === 0 ? "failed" : c.failed === 0 ? "published" : "partial";
-  await db.update(posts).set({ status, updatedAt: new Date() }).where(eq(posts.id, postId));
+/**
+ * The video went live after its post was finalized as failed (or partial).
+ * Finalize again so the post status, queue row and outcome webhook follow.
+ * Only the webhook latch is re-armed: subscribers heard post.failed and must
+ * now hear post.published. The failure email latch stays held, so a partial
+ * post does not email the same failure twice. The finalized marker is cleared
+ * too, so if this finalize dies part way the unfinalized-post sweep redoes it.
+ */
+async function refinalizeAfterLatePublish(postId: string, userId: string): Promise<void> {
+  await releasePostMetadataKey(postId, PUBLISH_WEBHOOK_SENT_KEY);
+  await releasePostMetadataKey(postId, POST_FINALIZED_KEY);
+  await maybeFinalizePostPublish(postId, userId);
 }
 
 export async function reconcileTikTokUnconfirmed(): Promise<{
@@ -74,11 +79,13 @@ export async function reconcileTikTokUnconfirmed(): Promise<{
     .select({
       id: postPublications.id,
       postId: postPublications.postId,
+      userId: posts.userId,
       stored: postPublications.platformPostId,
       accountId: postPublications.connectedAccountId,
     })
     .from(postPublications)
     .innerJoin(connectedAccounts, eq(connectedAccounts.id, postPublications.connectedAccountId))
+    .innerJoin(posts, eq(posts.id, postPublications.postId))
     .where(
       and(
         eq(connectedAccounts.platform, "tiktok"),
@@ -100,7 +107,7 @@ export async function reconcileTikTokUnconfirmed(): Promise<{
       const s = await fetchStatus(publishId, token);
       const decision = decideTikTokReconcile(s);
       if (decision === "published") {
-        await db
+        const moved = await db
           .update(postPublications)
           .set({
             status: "published",
@@ -109,10 +116,13 @@ export async function reconcileTikTokUnconfirmed(): Promise<{
             platformPostId: storedTikTokPostId({ publishId, publicIds: s.publicIds }),
             updatedAt: new Date(),
           })
-          // Only if nothing else changed it meanwhile (a manual retry).
-          .where(and(eq(postPublications.id, row.id), eq(postPublications.status, "failed")));
-        await refreshPostStatus(row.postId);
+          // Only if nothing else changed it meanwhile (a manual retry, or an
+          // overlapping run), and only the run that moved it finalizes.
+          .where(and(eq(postPublications.id, row.id), eq(postPublications.status, "failed")))
+          .returning({ id: postPublications.id });
+        if (moved.length === 0) continue;
         published++;
+        await refinalizeAfterLatePublish(row.postId, row.userId);
       } else if (decision === "failed") {
         // Replace "may still appear" with TikTok's actual answer, and stop re-checking.
         await db
@@ -121,7 +131,8 @@ export async function reconcileTikTokUnconfirmed(): Promise<{
             lastError: `TikTok rejected the video${s.failReason ? ` (${s.failReason})` : ""}.`,
             updatedAt: new Date(),
           })
-          .where(eq(postPublications.id, row.id));
+          // A retry may have taken the row since it was read.
+          .where(and(eq(postPublications.id, row.id), eq(postPublications.status, "failed")));
         failed++;
       }
     } catch (err) {

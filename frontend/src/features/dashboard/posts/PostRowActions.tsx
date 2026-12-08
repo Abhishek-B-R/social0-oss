@@ -1,3 +1,4 @@
+import { isPostAgainRunning } from "./post-again-guard";
 import {
   CalendarClock,
   Copy,
@@ -205,7 +206,12 @@ export function PostRowActions({
       );
     } else if (s === "published" || s === "partial") {
       items.push(
-        { label: "Post again", onSelect: () => handlers.onPostAgain(item), icon: <Repeat /> },
+        {
+          label: "Post again",
+          onSelect: () => handlers.onPostAgain(item),
+          disabled: busy || isPostAgainRunning(item.id),
+          icon: <Repeat />,
+        },
         { label: "Edit and post", href: editHref(dash, item), icon: <Pencil /> },
       );
       if (s === "partial") {

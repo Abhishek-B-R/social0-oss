@@ -152,6 +152,16 @@ export function writePersonalWorkspaceId(workspaceId: string | null) {
   }
 }
 
+/** The personal workspace last switched to; null for Main or when unknown. */
+export function readPersonalWorkspaceId(): string | null {
+  try {
+    const v = localStorage.getItem(PERSONAL_WORKSPACE_LS_KEY);
+    return v && v !== "null" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readTeamWorkspaceId(teamId: string): string | null {
   try {
     return localStorage.getItem(teamWorkspaceLsKey(teamId));

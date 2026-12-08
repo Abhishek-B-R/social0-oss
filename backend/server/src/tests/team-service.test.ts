@@ -70,6 +70,7 @@ import {
   permissionsForRole,
   toPermissionsDto,
 } from "../lib/workspace/permissions.js";
+import { teamInvitations } from "../db/schema.js";
 
 function adminCtx(overrides: Record<string, unknown> = {}) {
   const permissions = permissionsForRole("admin", {
@@ -305,5 +306,69 @@ describe("team-service authorization", () => {
       updateMemberRole("owner-1", "mem-2", "admin"),
     ).resolves.toBeUndefined();
     expect(mockDb.update).toHaveBeenCalled();
+  });
+});
+
+/**
+ * An admin's pending invitations outlived the admin: removed (or demoted
+ * below invite rights), they could still accept an admin invite they sent to
+ * another address of their own and walk back in.
+ */
+describe("invitations sent by a removed or demoted admin", () => {
+  const setCalls: { table: unknown; values: Record<string, unknown> }[] = [];
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    setCalls.length = 0;
+    mockGetSubscriptionForUser.mockResolvedValue({ tier: "pro" });
+    mockDb.query.teamMembers.findFirst.mockResolvedValue({
+      id: "mem-admin",
+      userId: "admin-2",
+      role: "admin",
+      teamId: "team-1",
+    });
+    mockDb.query.user.findFirst.mockResolvedValue({ email: "admin@x.com" });
+    let first = true;
+    mockDb.select.mockImplementation(() => {
+      if (first) {
+        first = false;
+        const limit = vi.fn().mockResolvedValue([
+          { teamId: "team-1", teamName: "Acme", ownerUserId: "owner-1", role: "admin" },
+        ]);
+        return { from: () => ({ innerJoin: () => ({ where: () => ({ limit }) }) }) };
+      }
+      return { from: () => ({ where: async () => [] }) };
+    });
+    mockDb.update.mockImplementation((table: unknown) => ({
+      set: (values: Record<string, unknown>) => {
+        setCalls.push({ table, values });
+        return { where: async () => undefined };
+      },
+    }));
+    mockDb.delete.mockReturnValue({ where: async () => undefined });
+  });
+
+  const revokes = () =>
+    setCalls.filter((c) => c.table === teamInvitations && c.values.revokedAt instanceof Date);
+
+  it("revokes them when the admin is removed", async () => {
+    await removeMember("owner-1", "mem-admin");
+    expect(revokes()).toHaveLength(1);
+  });
+
+  it("revokes them when the admin is demoted below invite rights", async () => {
+    await updateMemberRole("owner-1", "mem-admin", "member");
+    expect(revokes()).toHaveLength(1);
+  });
+
+  it("keeps them when the role still allows inviting", async () => {
+    mockDb.query.teamMembers.findFirst.mockResolvedValue({
+      id: "mem-admin",
+      userId: "admin-2",
+      role: "member",
+      teamId: "team-1",
+    });
+    await updateMemberRole("owner-1", "mem-admin", "admin");
+    expect(revokes()).toHaveLength(0);
   });
 });

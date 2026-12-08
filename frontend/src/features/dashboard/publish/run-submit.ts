@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isUnconfirmedRequestError } from "@/lib/rpc";
 import type { PostHog } from "posthog-js";
 import {
   createPost,
@@ -70,6 +71,9 @@ function handleFor(a: ComposerAccount): string {
  * all outside React so the composer can close right away. Progress and
  * failures live in the PublishTray.
  */
+export const UNCONFIRMED_SAVE_ERROR =
+  "We couldn't confirm this was saved (the connection dropped). Check Posts before sending it again: it may already be scheduled or live.";
+
 export async function runSubmit(req: SubmitRequest): Promise<void> {
   const { draft, type, accounts, action } = req;
   const jobId = localId("job");
@@ -171,9 +175,17 @@ export async function runSubmit(req: SubmitRequest): Promise<void> {
   try {
     saved = await save(req, { content, accountIds, mediaIds, metadata, at, slot });
   } catch (err) {
+    // No answer, or a 5xx: the server may have created (and enqueued) the
+    // post anyway. Say so, so "Back to composer" is not a blind resend that
+    // publishes it twice. A draft is harmless to save again.
     saved = {
       ok: false,
-      error: err instanceof Error ? err.message : "Couldn't save the post. Try again.",
+      error:
+        action !== "draft" && isUnconfirmedRequestError(err)
+          ? UNCONFIRMED_SAVE_ERROR
+          : err instanceof Error
+            ? err.message
+            : "Couldn't save the post. Try again.",
     };
   }
   if (!saved.ok) {

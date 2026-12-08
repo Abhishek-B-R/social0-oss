@@ -16,6 +16,26 @@ import { toClientErrorMessage } from "./client-error-message";
 import { assignSafeRedirectUrl } from "./safe-external-url";
 import { fetchApi } from "./fetch-api";
 
+/** The API answered with a non-2xx status (as opposed to no answer at all). */
+export class RpcHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "RpcHttpError";
+    this.status = status;
+  }
+}
+
+/**
+ * Whether a failed request may still have done its work on the server: no
+ * answer (network error, timeout) or a gateway/server error, which can come
+ * after the handler committed. A 4xx is a definite refusal.
+ */
+export function isUnconfirmedRequestError(err: unknown): boolean {
+  if (err instanceof RpcHttpError) return err.status >= 500 || err.status === 408;
+  return true;
+}
+
 export async function rpc<T>(fn: string, ...args: unknown[]): Promise<T> {
   const res = await fetchApi("/api/rpc", {
     method: "POST",
@@ -33,7 +53,10 @@ export async function rpc<T>(fn: string, ...args: unknown[]): Promise<T> {
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(toClientErrorMessage(text, `Request failed (${res.status})`));
+    throw new RpcHttpError(
+      toClientErrorMessage(text, `Request failed (${res.status})`),
+      res.status,
+    );
   }
 
   const contentType = res.headers.get("content-type") ?? "";

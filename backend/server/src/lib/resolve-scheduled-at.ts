@@ -47,21 +47,24 @@ function wallTimeToUtc(
   const second = Number(m[6] ?? "0");
   const ms = Number((m[7] ?? "0").padEnd(3, "0"));
 
-  const wall = new Date(year, month - 1, day, hour, minute, second, ms);
+  // UTC getters + a zone-less string: the host's own zone (and its DST gaps)
+  // must never apply. A local Date turns 02:30 into 03:30 when that hour
+  // doesn't exist on the server, even though it exists in `timeZone`.
+  const wall = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
   // Date rolls 2026-02-31 over to Mar 3 and T25:00 to the next day; refuse instead.
   if (
     Number.isNaN(wall.getTime()) ||
-    wall.getFullYear() !== year ||
-    wall.getMonth() !== month - 1 ||
-    wall.getDate() !== day ||
-    wall.getHours() !== hour ||
-    wall.getMinutes() !== minute ||
-    wall.getSeconds() !== second
+    wall.getUTCFullYear() !== year ||
+    wall.getUTCMonth() !== month - 1 ||
+    wall.getUTCDate() !== day ||
+    wall.getUTCHours() !== hour ||
+    wall.getUTCMinutes() !== minute ||
+    wall.getUTCSeconds() !== second
   ) {
     return { ok: false, error: "scheduledAt is not a valid datetime" };
   }
 
-  return { ok: true, utc: fromZonedTime(wall, timeZone) };
+  return { ok: true, utc: fromZonedTime(wall.toISOString().slice(0, 23), timeZone) };
 }
 
 async function resolveZone(

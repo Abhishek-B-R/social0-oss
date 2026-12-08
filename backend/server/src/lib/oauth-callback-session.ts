@@ -33,19 +33,28 @@ export async function readCallbackSession(request: Request) {
  * Teams: OAuth state stores the workspace resource owner, while the connect
  * binding cookie is keyed to the acting Admin. Either match is accepted when
  * the actor is allowed to manage connections for that owner.
+ *
+ * `startedByUserId` is the state's `by`: who started the flow. When that is
+ * not the owner, only that person may finish it. Otherwise an Admin could
+ * send the link to the owner, whose session matches the state, and the
+ * owner's own account would land in the Admin's workspace. States minted
+ * before `by` existed (10 minute lifetime) keep the old rule.
  */
 export async function assertOAuthCallbackSession(
   request: Request,
   expectedUserId: string,
   platform: string,
+  startedByUserId?: unknown,
 ): Promise<void> {
+  const startedBy =
+    typeof startedByUserId === "string" && startedByUserId ? startedByUserId : null;
   const session = await readCallbackSession(request);
-  if (session?.user?.id === expectedUserId) {
+  if (session?.user?.id === expectedUserId && (!startedBy || startedBy === expectedUserId)) {
     await clearOAuthConnectBinding(request);
     return;
   }
 
-  if (session?.user?.id) {
+  if (session?.user?.id && (!startedBy || startedBy === session.user.id)) {
     const ctx = await resolveWorkspaceContext(session.user.id);
     const canManageOwner =
       ctx.permissions.has("manage_connections") &&
@@ -59,7 +68,10 @@ export async function assertOAuthCallbackSession(
     }
   }
 
-  if (await verifyOAuthConnectBinding(request, expectedUserId, platform)) {
+  if (
+    (!startedBy || startedBy === expectedUserId) &&
+    (await verifyOAuthConnectBinding(request, expectedUserId, platform))
+  ) {
     await clearOAuthConnectBinding(request);
     return;
   }

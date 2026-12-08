@@ -161,6 +161,44 @@ describe("dashboard webhook writes", () => {
   });
 });
 
+describe("dashboard webhook create validation", () => {
+  it.each([
+    ["events as a string", { url: HOOK_URL, events: "post.published" }],
+    ["events with a non-string", { url: HOOK_URL, events: [42] }],
+    ["url as a number", { url: 42, events: ["post.published"] }],
+  ])("answers 400, not 500, for %s", async (_label, payload) => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/webhooks/subscriptions",
+      payload,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it("stores each event once", async () => {
+    const values = vi.fn();
+    mockDb.insert.mockImplementation(() => ({
+      values: (v: unknown) => {
+        values(v);
+        return chain(() => [row]);
+      },
+    }));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/webhooks/subscriptions",
+      payload: { url: HOOK_URL, events: ["post.published", "post.published"] },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ events: ["post.published"] }),
+    );
+  });
+});
+
 describe("/v1 webhook writes", () => {
   it.each([
     ["POST", "/v1/webhooks", createBody],

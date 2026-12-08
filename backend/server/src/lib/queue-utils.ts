@@ -1,5 +1,5 @@
-import { addDays, getDay } from "date-fns";
-import { fromZonedTime, toZonedTime } from "date-fns-tz";
+import { addDays } from "date-fns";
+import { fromZonedTime, getTimezoneOffset } from "date-fns-tz";
 
 export type QueueSlot = {
   id: string;
@@ -14,6 +14,9 @@ export type QueueSlot = {
  * Get the next occurrence of (dayOfWeek, hour, minute) in the given timezone
  * on or after fromDate, as a UTC Date.
  * dayOfWeek: 0=Sun, 1=Mon ... 6=Sat
+ *
+ * Wall-clock math runs on UTC getters and converts back through a zone-less
+ * string, so the server's own zone (and its DST gaps) never applies.
  */
 function slotToNextUTCDateSingle(
   dayOfWeek: number,
@@ -22,29 +25,27 @@ function slotToNextUTCDateSingle(
   timezone: string,
   fromDate: Date,
 ): Date {
-  const fromInTz = toZonedTime(fromDate, timezone);
-  const fromDay = getDay(fromInTz);
-  const fromTime = fromInTz.getHours() * 60 + fromInTz.getMinutes();
+  const fromWall = new Date(fromDate.getTime() + getTimezoneOffset(timezone, fromDate));
+  const fromDay = fromWall.getUTCDay();
+  const fromTime = fromWall.getUTCHours() * 60 + fromWall.getUTCMinutes();
   const slotTimeMinutes = hour * 60 + minute;
 
   let daysAhead = dayOfWeek - fromDay;
   if (daysAhead < 0) daysAhead += 7;
   if (daysAhead === 0 && slotTimeMinutes <= fromTime) daysAhead += 7;
 
-  const y = fromInTz.getFullYear();
-  const m = fromInTz.getMonth();
-  const d = fromInTz.getDate();
-  const nextLocal = addDays(new Date(y, m, d), daysAhead);
   const candidate = new Date(
-    nextLocal.getFullYear(),
-    nextLocal.getMonth(),
-    nextLocal.getDate(),
-    hour,
-    minute,
-    0,
-    0,
+    Date.UTC(
+      fromWall.getUTCFullYear(),
+      fromWall.getUTCMonth(),
+      fromWall.getUTCDate() + daysAhead,
+      hour,
+      minute,
+      0,
+      0,
+    ),
   );
-  return fromZonedTime(candidate, timezone);
+  return fromZonedTime(candidate.toISOString().slice(0, 23), timezone);
 }
 
 /**

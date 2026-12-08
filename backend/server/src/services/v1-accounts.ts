@@ -144,12 +144,12 @@ export async function v1BuildConnectUrl(
       expiresAt,
     });
 
-    state = encrypt({ userId, workspaceId, platform, stateId });
+    state = encrypt({ userId, by: scope.actorUserId, workspaceId, platform, stateId });
     url.searchParams.set("client_key", clientId);
     url.searchParams.set("code_challenge", codeChallenge);
     url.searchParams.set("code_challenge_method", "S256");
   } else {
-    state = encrypt({ userId, workspaceId, platform });
+    state = encrypt({ userId, by: scope.actorUserId, workspaceId, platform });
     url.searchParams.set("client_id", clientId);
   }
 

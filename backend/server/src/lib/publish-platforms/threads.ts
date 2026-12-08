@@ -636,13 +636,20 @@ export async function publishToThreads(
     );
   }
   const publishedSingleId = parseThreadsPublishId(publishRes.data);
-  if (!publishedSingleId) {
-    return threadsFail(
-      "Threads publish returned no media id",
-      "Publish failed",
-    );
-  }
   const profileFallback = threadsProfileFallback(pub);
+  if (!publishedSingleId) {
+    // threads_publish answered 2xx: the post is live. Recording it failed for
+    // a missing id in the body would let a Retry post it a second time.
+    publishLog.warn("[Threads] Publish returned 2xx without a media id", {
+      status: publishRes.status,
+    });
+    return {
+      status: "published",
+      platformPostId: null,
+      platformPostUrl: profileFallback,
+      publishedAt: new Date(),
+    };
+  }
   const platformPostUrl = await fetchThreadsPermalink(
     publishedSingleId,
     accessToken,

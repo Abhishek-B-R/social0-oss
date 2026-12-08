@@ -51,7 +51,7 @@ export async function igFbCallback(
     userId = decrypted.userId;
     workspaceId =
       typeof decrypted.workspaceId === "string" ? decrypted.workspaceId : null;
-    await assertOAuthCallbackSession(req, userId, "instagram-facebook");
+    await assertOAuthCallbackSession(req, userId, "instagram-facebook", decrypted.by);
     const returnTo = sanitizeReturnToPath(decrypted.returnTo);
     if (returnTo) {
       successRedirect = returnTo;

@@ -60,26 +60,120 @@ function filenameFromUrl(url: string): string {
   return "download.bin";
 }
 
-function isBlockedHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0") {
+function isBlockedIpv4(parts: number[]): boolean {
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
     return true;
   }
-  if (host === "::1") return true;
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT
+  if (a === 169 && b === 254) return true; // link-local, cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a >= 224) return true; // multicast, reserved, broadcast
+  return false;
+}
 
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const parts = ipv4.slice(1).map((p) => Number(p));
-    if (parts.some((n) => n > 255)) return true;
-    const [a, b] = parts as [number, number, number, number];
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 0) return true;
+/** The embedded IPv4 of `::ffff:a.b.c.d` / `::ffff:XXXX:XXXX` (and NAT64). */
+function embeddedIpv4(host: string): number[] | null {
+  const m = /^(?:::ffff:|64:ff9b::)(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(host);
+  if (!m) return null;
+  if (m[1]) return m[1].split(".").map(Number);
+  const hi = parseInt(m[2]!, 16);
+  const lo = parseInt(m[3]!, 16);
+  return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff];
+}
+
+function isBlockedIpv6(host: string): boolean {
+  if (host === "::" || host === "::1") return true;
+  const v4 = embeddedIpv4(host);
+  if (v4) return isBlockedIpv4(v4);
+  const first = parseInt(host.split(":")[0] || "0", 16);
+  if ((first & 0xfe00) === 0xfc00) return true; // unique local fc00::/7
+  if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((first & 0xff00) === 0xff00) return true; // multicast
+  return false;
+}
+
+/**
+ * Hosts the media fetch must not reach. `new URL` already normalizes the
+ * shorthand IPv4 forms (`2130706433`, `0x7f.1`) to dotted quads and IPv6 to
+ * its compressed form, so literal checks on `URL.hostname` cover them.
+ */
+export function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host.includes(":")) return isBlockedIpv6(host);
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    return isBlockedIpv4(host.split(".").map(Number));
   }
   return false;
+}
+
+const MAX_REDIRECTS = 5;
+
+/** A URL this module refuses to fetch (shown to the agent as is). */
+class MediaUrlRefusedError extends Error {}
+
+function assertFetchableUrl(raw: string, base?: URL): URL {
+  let parsed: URL;
+  try {
+    parsed = base ? new URL(raw, base) : new URL(raw);
+  } catch {
+    throw new MediaUrlRefusedError(`Invalid URL: ${raw}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new MediaUrlRefusedError("Only http(s) URLs are supported.");
+  }
+  if (isBlockedHostname(parsed.hostname)) {
+    throw new MediaUrlRefusedError("URL host is not allowed (localhost / private network).");
+  }
+  return parsed;
+}
+
+/**
+ * GET with every redirect hop checked against the host rules: following
+ * redirects blindly lets a public URL bounce the fetch onto the local network.
+ */
+async function fetchPublicUrl(url: URL, signal: AbortSignal): Promise<Response> {
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(current.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal,
+      headers: { Accept: "image/*,video/*,*/*" },
+    });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location) {
+      return response;
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (hop >= MAX_REDIRECTS) {
+      throw new MediaUrlRefusedError(`Too many redirects downloading media URL (max ${MAX_REDIRECTS}).`);
+    }
+    current = assertFetchableUrl(location, current);
+  }
+}
+
+/** Read the body, stopping as soon as it passes `maxBytes`. */
+async function readBodyCapped(response: Response, maxBytes: number, label: string): Promise<Buffer> {
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`Remote file too large. Max ${label}.`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export async function readLocalFile(filePath: string): Promise<ResolvedMediaFile> {
@@ -110,38 +204,47 @@ export async function readMediaFromUrl(
   url: string,
   options?: { filename?: string; mimeType?: string },
 ): Promise<ResolvedMediaFile> {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`Invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Only http(s) URLs are supported.");
-  }
-  if (isBlockedHostname(parsed.hostname)) {
-    throw new Error("URL host is not allowed (localhost / private network).");
-  }
+  const parsed = assertFetchableUrl(url);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), URL_FETCH_TIMEOUT_MS);
-  let response: Response;
   try {
-    response = await fetch(url, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: { Accept: "image/*,video/*,*/*" },
-    });
+    // The timeout covers reaching the file (as before), not the body: a large
+    // video can take longer than that to stream.
+    return await downloadMedia(url, parsed, controller.signal, options, () =>
+      clearTimeout(timer),
+    );
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("Timed out downloading media URL (60s).");
     }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function downloadMedia(
+  url: string,
+  parsed: URL,
+  signal: AbortSignal,
+  options: { filename?: string; mimeType?: string } | undefined,
+  onConnected: () => void,
+): Promise<ResolvedMediaFile> {
+  let response: Response;
+  try {
+    response = await fetchPublicUrl(parsed, signal);
+    onConnected();
+  } catch (error) {
+    if (
+      error instanceof MediaUrlRefusedError ||
+      (error instanceof Error && error.name === "AbortError")
+    ) {
+      throw error;
+    }
     throw new Error(
       `Failed to download URL: ${error instanceof Error ? error.message : String(error)}`,
     );
-  } finally {
-    clearTimeout(timer);
   }
 
   if (!response.ok) {
@@ -171,8 +274,11 @@ export async function readMediaFromUrl(
     );
   }
 
-  const arrayBuffer = await response.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
+  const buffer = await readBodyCapped(
+    response,
+    maxBytesForMime(mimeType),
+    mimeType.startsWith("video/") ? "500MB" : "50MB",
+  );
   assertSize(buffer, mimeType);
 
   const safeName =

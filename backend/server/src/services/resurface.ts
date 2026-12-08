@@ -13,7 +13,7 @@ import {
   requireWorkspaceSession,
   type WorkspaceSession,
 } from "@/lib/workspace/session";
-import { postScopeCondition } from "@/lib/workspace/context";
+import { connectionScopeCondition, postScopeCondition } from "@/lib/workspace/context";
 import { isPostOlderThanAutoFeaturesEditWindow } from "@social0/shared";
 import {
   clampInt,
@@ -152,6 +152,9 @@ export async function createAutoPlugForScope(
         eq(postPublications.postId, postId),
         eq(connectedAccounts.platform, "twitter_x"),
         eq(postPublications.status, "published"),
+        // The account must still be in this workspace: a Teams move leaves
+        // the post (and its publication) behind in the old one.
+        connectionScopeCondition(ws.ctx),
       ),
     )
     .orderBy(
@@ -322,7 +325,8 @@ export async function createResurfaceScheduleForScope(
       and(
         eq(postPublications.postId, postId),
         eq(connectedAccounts.platform, "twitter_x"),
-        eq(connectedAccounts.userId, userId),
+        // Owner and workspace: a Teams move leaves the post behind.
+        connectionScopeCondition(ws.ctx),
         eq(postPublications.status, "published"),
       ),
     )

@@ -5,7 +5,7 @@ import {
   connectedAccounts,
   mediaUploads,
 } from "../db/schema.js";
-import { and, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { decryptToken, INTERRUPTED_PUBLISH_ERROR } from "@social0/shared";
 import { idlePublicationSql } from "../lib/stuck-publishing.js";
 import { startPublicationHeartbeat } from "../lib/publication-lease.js";
@@ -297,10 +297,14 @@ export async function executePublish(
     // workspace moves), and a publication left pointing at someone else's
     // account must not publish. The enqueue path already filtered this out, so
     // without it the inline path would publish rows the queue path skips.
+    .innerJoin(posts, eq(postPublications.postId, posts.id))
     .where(
       and(
         eq(postPublications.postId, postId),
         eq(connectedAccounts.userId, post.userId),
+        // And still in the post's workspace (a Teams move rewrites only
+        // connected_accounts): same rule as `loadPublicationTargets`.
+        sql`${connectedAccounts.workspaceId} is not distinct from ${posts.workspaceId}`,
       ),
     );
 

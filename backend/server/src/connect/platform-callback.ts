@@ -177,7 +177,7 @@ export async function platformCallback(
       const workspaceId = normalizeWorkspaceId(secretDecrypted.workspaceId);
       cookieStore.delete("twitter_oauth1_request_secret");
 
-      await assertOAuthCallbackSession(req, userId, platform);
+      await assertOAuthCallbackSession(req, userId, platform, secretDecrypted.by);
 
       if (!requestTokenSecret) {
         return safeRedirect(
@@ -486,7 +486,7 @@ export async function platformCallback(
         .where(eq(verification.id, decrypted.stateId));
     }
 
-    await assertOAuthCallbackSession(req, userId, platform);
+    await assertOAuthCallbackSession(req, userId, platform, decrypted.by);
   } catch (err) {
     rethrowRouteRedirect(err);
     console.error("OAuth state decryption failed");

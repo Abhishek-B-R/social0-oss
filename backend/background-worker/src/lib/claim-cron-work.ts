@@ -59,6 +59,29 @@ export async function releaseCronWork(key: string): Promise<void> {
   }
 }
 
+/**
+ * How long a lease is held once the platform accepted the work but the row
+ * could not be marked done. The row still reads pending, and letting the
+ * normal lease lapse re-ran it on a later tick: a second quote or reply.
+ */
+export const HELD_LEASE_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * Extend a lease taken with `claimCronWork` so the work is not repeated while
+ * its row cannot be closed. Best effort, like the claim itself.
+ */
+export async function holdCronWork(
+  key: string,
+  leaseSeconds: number = HELD_LEASE_SECONDS,
+): Promise<void> {
+  if (!redis) return;
+  try {
+    await redis.set(key, new Date().toISOString(), { ex: leaseSeconds });
+  } catch (err) {
+    console.error("[cron] could not hold the work lease; the work may repeat", key, err);
+  }
+}
+
 export function resurfaceEventClaimKey(eventId: string): string {
   return `cron:claim:resurface:${eventId}`;
 }

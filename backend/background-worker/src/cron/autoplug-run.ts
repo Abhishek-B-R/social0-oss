@@ -1,6 +1,6 @@
 import { db } from "../db/index.js";
-import { autoPlugs, connectedAccounts, userSettings } from "../db/schema.js";
-import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { autoPlugs, connectedAccounts, posts, userSettings } from "../db/schema.js";
+import { and, eq, getTableColumns, gt, inArray, lte, sql } from "drizzle-orm";
 import { decryptToken } from "@social0/shared";
 import { logCronSkipped } from "@social0/shared";
 import { getPlanLimits } from "@social0/shared";
@@ -9,8 +9,10 @@ import { effectiveTier } from "../lib/effective-tier.js";
 import {
   autoPlugClaimKey,
   claimCronWork,
+  holdCronWork,
   releaseCronWork,
 } from "../lib/claim-cron-work.js";
+import { retryBookingWrite } from "../lib/retry-booking-write.js";
 import { classifyXError, createXUserClient } from "../lib/x-client.js";
 
 /**
@@ -55,7 +57,18 @@ export async function runAutoplugCron() {
   // `updated_at` is the last time a run took the plug (stamped just below), so
   // ordering on it cycles every plug through when there are more than fit.
   const nonExpiredPlugs = await db
-    .select()
+    .select({
+      ...getTableColumns(autoPlugs),
+      // A Teams move leaves the post in its old workspace; a plug must not
+      // keep replying as an account moved out of it.
+      accountInPostWorkspace: sql<boolean>`exists (
+        select 1 from ${posts}
+        inner join ${connectedAccounts} on ${connectedAccounts.id} = ${autoPlugs.connectedAccountId}
+        where ${posts.id} = ${autoPlugs.postId}
+          and ${connectedAccounts.userId} = ${posts.userId}
+          and ${connectedAccounts.workspaceId} is not distinct from ${posts.workspaceId}
+      )`,
+    })
     .from(autoPlugs)
     .where(and(eq(autoPlugs.status, "watching"), gt(autoPlugs.expiresAt, now)))
     .orderBy(sql`${autoPlugs.updatedAt} asc nulls first`, autoPlugs.createdAt)
@@ -104,6 +117,7 @@ export async function runAutoplugCron() {
       encryptedAccessToken: connectedAccounts.encryptedAccessToken,
       encryptedRefreshToken: connectedAccounts.encryptedRefreshToken,
       platformUserId: connectedAccounts.platformUserId,
+      isActive: connectedAccounts.isActive,
     })
     .from(connectedAccounts)
     .where(inArray(connectedAccounts.id, plugAccountIds));
@@ -150,6 +164,14 @@ export async function runAutoplugCron() {
       if (account?.userId) {
         logCronSkipped("autoplug", account.userId, plug.id);
       }
+      continue;
+    }
+
+    // Over the plan's account cap (a downgrade switched it off), or moved to
+    // another workspace than the post's: publishing skips this account, so
+    // the plug must too. Held, not failed, so it resumes if that is undone.
+    if (!account.isActive || plug.accountInPostWorkspace === false) {
+      logCronSkipped("autoplug", account.userId, plug.id);
       continue;
     }
 
@@ -268,14 +290,12 @@ export async function runAutoplugCron() {
     } catch (e) {
       logXError("reply", plug.id, plug.platformPostId, e);
       const kind = classifyXError(e);
-      // X answered with a refusal (429 / 5xx): no reply was created, so retry
-      // on a later run and hand the claim back for it. A request that got no
-      // answer may have posted the reply, and retrying could post it twice:
-      // fail it, as for any other refusal.
-      if (kind === "rate_limited" || kind === "server_error") {
-        if (kind === "rate_limited") {
-          rateLimitedAccounts.add(plug.connectedAccountId);
-        }
+      // X refused with a 429: no reply was created, so retry on a later run
+      // and hand the claim back for it. A 5xx/408 can come after X made the
+      // reply, and a request with no answer may have posted it too: retrying
+      // either could post it twice, so fail it, as for any other refusal.
+      if (kind === "rate_limited") {
+        rateLimitedAccounts.add(plug.connectedAccountId);
         await releaseCronWork(claimKey);
         continue;
       }
@@ -288,18 +308,22 @@ export async function runAutoplugCron() {
 
     triggered++;
     try {
-      await db
-        .update(autoPlugs)
-        .set({
-          status: "triggered",
-          plugTweetId,
-          updatedAt: now,
-        })
-        .where(eq(autoPlugs.id, plug.id));
+      await retryBookingWrite(() =>
+        db
+          .update(autoPlugs)
+          .set({
+            status: "triggered",
+            plugTweetId,
+            updatedAt: now,
+          })
+          .where(eq(autoPlugs.id, plug.id)),
+      );
     } catch (e) {
-      // The reply is out; the claim keeps the next runs from repeating it
-      // while the lease lasts. Keep going for the other plugs.
+      // The reply is out but the plug still reads watching. Hold the claim so
+      // a later run (every 5 minutes) does not post it again once the normal
+      // lease lapses. Keep going for the other plugs.
       console.error("[cron/autoplug] could not mark plug triggered", plug.id, e);
+      await holdCronWork(claimKey);
     }
   }
 

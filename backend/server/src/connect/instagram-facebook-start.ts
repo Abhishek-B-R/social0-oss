@@ -52,6 +52,8 @@ export async function igFbStart(req: AppRequest) {
 
   const state = encrypt({
     userId: resourceUserId,
+    // Who started it: only they may finish it (see assertOAuthCallbackSession).
+    by: session.user.id,
     workspaceId,
     platform: "instagram-facebook",
     ...(returnTo && { returnTo }),

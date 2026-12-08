@@ -157,7 +157,7 @@ export async function registerPostsRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireV1ApiKey);
   const publishBudget = { preHandler: requireV1PublishBudget };
 
-  app.get("/posts", async (request, _reply) => {
+  app.get("/posts", async (request, reply) => {
     const query = request.query as Record<string, string | undefined>;
     const result = await v1ListPosts(v1Scope(request), {
       page: query.page ? Number(query.page) : undefined,
@@ -167,6 +167,9 @@ export async function registerPostsRoutes(app: FastifyInstance) {
       connectedAccountId: query.connected_account_id,
       search: query.search,
     });
+    if ("error" in result && typeof result.error === "string") {
+      return reply.status(400).send(apiError("validation_error", result.error));
+    }
     return result;
   });
 

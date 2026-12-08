@@ -16,8 +16,10 @@ import { effectiveTier } from "../lib/effective-tier.js";
 import { classifyXError, createXUserClient } from "../lib/x-client.js";
 import {
   claimCronWork,
+  holdCronWork,
   resurfaceEventClaimKey,
 } from "../lib/claim-cron-work.js";
+import { retryBookingWrite } from "../lib/retry-booking-write.js";
 
 /** How soon a transient X failure is retried (capped at the rule's interval). */
 export const REPOST_RETRY_DELAY_MS = 15 * 60 * 1000;
@@ -67,7 +69,10 @@ export function classifyRepostError(err: unknown): RepostFailureKind {
  * X created it, so it must not get the fast retry.
  */
 export function classifyQuoteError(err: unknown): RepostFailureKind {
-  if (classifyXError(err) === "no_response") return "unknown_outcome";
+  // A 5xx/408 can come after X made the tweet (the same rule publish-retry.ts
+  // follows for every create), so only a 429 is a refusal worth retrying soon.
+  const kind = classifyXError(err);
+  if (kind === "no_response" || kind === "server_error") return "unknown_outcome";
   return classifyRepostError(err);
 }
 
@@ -304,6 +309,8 @@ export async function runRepostCron() {
             encryptedAccessToken: connectedAccounts.encryptedAccessToken,
             encryptedRefreshToken: connectedAccounts.encryptedRefreshToken,
             platformUserId: connectedAccounts.platformUserId,
+            accountIsActive: connectedAccounts.isActive,
+            accountInPostWorkspace: sql<boolean>`${connectedAccounts.workspaceId} is not distinct from ${posts.workspaceId}`,
           })
           .from(postPublications)
           .innerJoin(
@@ -451,6 +458,14 @@ export async function runRepostCron() {
         continue;
       }
 
+      // Over the plan's account cap (a downgrade switched it off), or moved to
+      // another workspace than the post's: publishing skips this account, so
+      // reposts must too. Held, not failed, so the rule resumes if undone.
+      if (!xPub.accountIsActive || xPub.accountInPostWorkspace === false) {
+        logCronSkipped("resurface", scheduleUserId, ev.scheduleId);
+        continue;
+      }
+
       const {
         platformPostId,
         connectedAccountId,
@@ -547,16 +562,23 @@ export async function runRepostCron() {
         continue;
       }
 
-      if (
-        await recordSuccessfulRun({
-          eventId: ev.eventId,
-          scheduleId: schedule.id,
-          plugCommentId,
-          now,
-        })
-      ) {
-        processed++;
+      let booked: boolean;
+      try {
+        booked = await retryBookingWrite(() =>
+          recordSuccessfulRun({
+            eventId: ev.eventId,
+            scheduleId: schedule.id,
+            plugCommentId,
+            now,
+          }),
+        );
+      } catch (e) {
+        // X has the repost but the event still reads pending. Hold the claim
+        // so a later tick does not run it again and post a second quote.
+        await holdCronWork(resurfaceEventClaimKey(ev.eventId));
+        throw e;
       }
+      if (booked) processed++;
     } catch (e) {
       console.error("[cron/resurface] Event processing error:", e);
     }

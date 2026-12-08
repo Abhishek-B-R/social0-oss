@@ -71,6 +71,7 @@ import { AccountPicker } from "./AccountPicker";
 import {
   clearLocalDraft,
   clearPendingRestore,
+  composerDraftScope,
   getPendingRestore,
   hasContent,
   loadLocalDraft,
@@ -372,7 +373,7 @@ export function Composer(props: ComposerProps) {
   const nextSlotQ = useNextSlot(signedIn && perms.canCreatePosts, heldSlots);
   const nextSlot = nextSlotQ.data ?? null;
 
-  const scope = `composer:${basePath}`;
+  const [scope] = useState(() => composerDraftScope(basePath));
   const [init] = useState(() => initialDraft(props, scope));
   const [{ draft, restoredLocal }, setState] = useState(() => ({
     draft: init.draft,

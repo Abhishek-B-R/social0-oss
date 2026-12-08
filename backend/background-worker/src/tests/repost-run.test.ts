@@ -7,7 +7,8 @@ type Write = {
   inTransaction: boolean;
 };
 
-const { mockDb, x, fixture, writes } = vi.hoisted(() => ({
+const { mockDb, x, fixture, writes, hold } = vi.hoisted(() => ({
+  hold: vi.fn(),
   mockDb: {
     select: vi.fn(),
     update: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("../lib/env.js", () => ({
 }));
 vi.mock("../lib/claim-cron-work.js", () => ({
   claimCronWork: vi.fn().mockResolvedValue(true),
+  holdCronWork: hold,
   resurfaceEventClaimKey: (id: string) => `claim:${id}`,
 }));
 vi.mock("@social0/shared", () => ({
@@ -182,6 +184,8 @@ beforeEach(() => {
     encryptedAccessToken: "enc-token",
     encryptedRefreshToken: "enc-secret",
     platformUserId: "x-user-1",
+    accountIsActive: true,
+    accountInPostWorkspace: true,
   };
   fixture.history = [{ scheduleId: SCHEDULE_ID, status: "done", plugCommentId: null }];
   fixture.eventStillPending = true;
@@ -219,8 +223,17 @@ describe("classifyQuoteError", () => {
     expect(classifyQuoteError({ type: "partial-response" })).toBe("unknown_outcome");
   });
 
-  it.each([429, 408, 503])("still retries X %i soon", (code) => {
-    expect(classifyQuoteError(apiError(code))).toBe("transient");
+  it("still retries an X 429 soon (X refused it: nothing was posted)", () => {
+    expect(classifyQuoteError(apiError(429))).toBe("transient");
+  });
+
+  /**
+   * A quote is a create. X can answer 5xx or 408 after the tweet was made, so
+   * a fast retry 15 minutes later posted a second quote (the same rule
+   * publish-retry.ts follows for every create).
+   */
+  it.each([408, 500, 503])("does not fast-retry a quote after X %i", (code) => {
+    expect(classifyQuoteError(apiError(code))).toBe("unknown_outcome");
   });
 
   it("still pauses on a permanent refusal", () => {
@@ -386,6 +399,23 @@ describe("runRepostCron failures", () => {
    */
   it("does not schedule a retry when X succeeded but a DB write failed", async () => {
     fixture.schedule.plugComment = "Still relevant";
+    mockDb.transaction.mockImplementation(() =>
+      Promise.reject(new Error("connection reset")),
+    );
+
+    const result = await runRepostCron();
+
+    expect(x.quote).toHaveBeenCalledTimes(1);
+    expect(result.processed).toBe(0);
+    // No failed run is booked, so nothing queues a retry...
+    expect(writes).toEqual([]);
+    // ...and the claim is held well past the next ticks: letting it lapse
+    // after 15 minutes re-ran the still-pending event and quoted again.
+    expect(hold).toHaveBeenCalledWith(`claim:${EVENT_ID}`);
+  });
+
+  it("retries the booking after a DB blip instead of leaving the event pending", async () => {
+    fixture.schedule.plugComment = "Still relevant";
     mockDb.transaction.mockImplementationOnce(() =>
       Promise.reject(new Error("connection reset")),
     );
@@ -393,10 +423,8 @@ describe("runRepostCron failures", () => {
     const result = await runRepostCron();
 
     expect(x.quote).toHaveBeenCalledTimes(1);
-    // The success booking was the only transaction: no failed run follows it.
-    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
-    expect(result.processed).toBe(0);
-    expect(writes).toEqual([]);
+    expect(result.processed).toBe(1);
+    expect(hold).not.toHaveBeenCalled();
   });
 });
 
@@ -504,5 +532,32 @@ describe("runRepostCron plan gate", () => {
     await runRepostCron();
 
     expect(x.retweet).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A downgrade switches the accounts over the plan cap off. Publishing skips
+   * them; the repost kept going through them.
+   */
+  it("holds reposts through an account the plan cap switched off", async () => {
+    fixture.xPub = { ...fixture.xPub!, accountIsActive: false };
+
+    const result = await runRepostCron();
+
+    expect(x.retweet).not.toHaveBeenCalled();
+    expect(x.quote).not.toHaveBeenCalled();
+    expect(result.processed).toBe(0);
+    // Held, not failed or paused: the event stays pending.
+    expect(eventWrites()).toEqual([]);
+    expect(scheduleWrites()).toEqual([]);
+  });
+
+  it("holds reposts through an account moved out of the post's workspace", async () => {
+    fixture.xPub = { ...fixture.xPub!, accountInPostWorkspace: false };
+
+    const result = await runRepostCron();
+
+    expect(x.retweet).not.toHaveBeenCalled();
+    expect(result.processed).toBe(0);
+    expect(eventWrites()).toEqual([]);
   });
 });

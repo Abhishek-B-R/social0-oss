@@ -70,6 +70,8 @@ export function encrypt(data: {
   reauth?: boolean;
   reauthAccountId?: string;
   workspaceId?: string | null;
+  /** Who started the connect flow (may differ from `userId`, the owner). */
+  by?: string;
 }): string {
   const key = encryptionKey();
   const iv = crypto.randomBytes(16);
@@ -91,6 +93,8 @@ export function decrypt(encrypted: string): {
   reauth?: boolean;
   reauthAccountId?: string;
   workspaceId?: string | null;
+  /** Who started the connect flow (may differ from `userId`, the owner). */
+  by?: string;
 } {
   const parts = encrypted.split(":");
   if (parts.length !== 3) {

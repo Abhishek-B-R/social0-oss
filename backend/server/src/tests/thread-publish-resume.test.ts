@@ -500,6 +500,7 @@ describe("Threads threads resume instead of reposting", () => {
   let containers: Array<Record<string, string>>;
   let publishCalls: number;
   let failPublishOn: number | null;
+  let publishWithoutId: boolean;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -508,11 +509,12 @@ describe("Threads threads resume instead of reposting", () => {
     containers = [];
     publishCalls = 0;
     failPublishOn = null;
+    publishWithoutId = false;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url.includes("/me/threads?")) {
+        if (url.includes("/me/threads?") || url.includes("/th-user/threads?")) {
           containers.push(
             Object.fromEntries(new URLSearchParams(String(init?.body))),
           );
@@ -526,6 +528,7 @@ describe("Threads threads resume instead of reposting", () => {
               { status: 500 },
             );
           }
+          if (publishWithoutId) return Response.json({});
           return Response.json({ id: `th${publishCalls}` });
         }
         if (url.includes("fields=status")) {
@@ -571,6 +574,20 @@ describe("Threads threads resume instead of reposting", () => {
       PUB_ID,
       expect.objectContaining({ posted: 1, rootId: "th1", lastId: "th1" }),
     );
+  });
+
+  /**
+   * threads_publish answered 200: the post is live. Recording it failed for a
+   * missing id in the body made a Retry post it a second time.
+   */
+  it("records a single post published when threads_publish answers 2xx with no id", async () => {
+    publishWithoutId = true;
+    const pending = publishToThreads(pub("threads"), post({}), "token");
+    await vi.runAllTimersAsync();
+    const result = await pending;
+
+    expect(publishCalls).toBe(1);
+    expect(result).toMatchObject({ status: "published", platformPostId: null });
   });
 
   it("Retry replies to the live parts instead of publishing a second root", async () => {

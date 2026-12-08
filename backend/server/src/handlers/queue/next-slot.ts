@@ -9,9 +9,8 @@ import {
 } from "../../db/schema.js";
 import { eq, and, asc } from "drizzle-orm";
 import { getNextAvailableSlot } from "../../lib/queue-utils.js";
-import { toZonedTime } from "date-fns-tz";
+import { formatInTimeZone } from "date-fns-tz";
 import { isValidIanaTimezone } from "../../lib/resolve-scheduled-at.js";
-import { format } from "date-fns";
 import { requireWorkspacePermissionForUser } from "../../lib/workspace/session.js";
 import { postScopeCondition } from "../../lib/workspace/context.js";
 
@@ -124,8 +123,7 @@ export async function getNextQueueSlot(req?: AppRequest) {
     return RouteResponse.json({ available: false, timezone });
   }
 
-  const inTz = toZonedTime(next.utc, timezone);
-  const displayLabel = format(inTz, "EEEE, MMM d - h:mm a");
+  const displayLabel = formatInTimeZone(next.utc, timezone, "EEEE, MMM d - h:mm a");
 
   let timezoneLabel = timezone;
   try {

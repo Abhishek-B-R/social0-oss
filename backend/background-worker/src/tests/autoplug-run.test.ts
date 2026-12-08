@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Write = { table: unknown; values: Record<string, unknown> };
 
-const { mockDb, x, fixture, writes, claim, release, workerEnv } = vi.hoisted(() => ({
+const { mockDb, x, fixture, writes, claim, release, hold, workerEnv } = vi.hoisted(() => ({
+  hold: vi.fn(),
   mockDb: { select: vi.fn(), update: vi.fn() },
   x: { singleTweet: vi.fn(), reply: vi.fn() },
   fixture: {
     plugs: [] as Record<string, unknown>[],
+    /** Accounts the plan cap has switched off (`isActive = false`). */
+    inactiveAccounts: new Set<string>(),
     /** The `limit()` the plug scan was called with. */
     limit: null as number | null,
     /** The owner's `user_settings` plan columns. */
@@ -29,6 +32,7 @@ vi.mock("../db/index.js", () => ({ db: mockDb }));
 vi.mock("../lib/env.js", () => ({ env: workerEnv }));
 vi.mock("../lib/claim-cron-work.js", () => ({
   claimCronWork: claim,
+  holdCronWork: hold,
   releaseCronWork: release,
   autoPlugClaimKey: (id: string) => `claim:${id}`,
 }));
@@ -93,6 +97,7 @@ function wireDb() {
           encryptedAccessToken: "token",
           encryptedRefreshToken: "secret",
           platformUserId: "x-user",
+          isActive: !fixture.inactiveAccounts.has(id),
         })),
       );
     }
@@ -131,6 +136,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.plugs = [];
   fixture.limit = null;
+  fixture.inactiveAccounts = new Set();
   fixture.sub = {
     subscriptionTier: "pro",
     subscriptionExpiresAt: null,
@@ -146,6 +152,33 @@ beforeEach(() => {
 });
 
 describe("runAutoplugCron", () => {
+  /**
+   * A downgrade switches the accounts over the plan cap off. Publishing,
+   * inbox and analytics honour that; the plug kept replying through them.
+   */
+  it("holds a plug whose account was moved out of the post's workspace", async () => {
+    fixture.plugs = [{ ...plug("p1"), accountInPostWorkspace: false }, plug("p2", ACCOUNT_B)];
+    x.singleTweet.mockResolvedValue({ data: { public_metrics: { like_count: 50 } } });
+
+    await runAutoplugCron();
+
+    expect(x.singleTweet.mock.calls.map((c) => c[0])).toEqual(["tweet-p2"]);
+    expect(statusWrites().map((w) => w.values.status)).toEqual(["triggered"]);
+  });
+
+  it("holds a plug whose account the plan cap switched off", async () => {
+    fixture.plugs = [plug("p1"), plug("p2", ACCOUNT_B)];
+    fixture.inactiveAccounts = new Set([ACCOUNT_A]);
+    x.singleTweet.mockResolvedValue({ data: { public_metrics: { like_count: 50 } } });
+
+    await runAutoplugCron();
+
+    expect(x.singleTweet.mock.calls.map((c) => c[0])).toEqual(["tweet-p2"]);
+    expect(x.reply).toHaveBeenCalledTimes(1);
+    // Held, not failed: upgrading again switches the account back on.
+    expect(statusWrites().map((w) => w.values.status)).toEqual(["triggered"]);
+  });
+
   /**
    * Every exception used to flip the plug to `failed`, and the scan only
    * selects `watching`, so one X 503 or 429 ended the plug for good.
@@ -197,6 +230,43 @@ describe("runAutoplugCron", () => {
 
     expect(statusWrites()).toEqual([]);
     expect(release).toHaveBeenCalledWith("claim:p1");
+  });
+
+  /**
+   * A reply is a create: X can answer 5xx after it made the reply, and the
+   * retry on the next 5-minute run posted the plug a second time.
+   */
+  it.each([500, 503, 408])("fails, rather than retries, a reply that got X %i", async (code) => {
+    fixture.plugs = [plug("p1")];
+    x.singleTweet.mockResolvedValue({ data: { public_metrics: { like_count: 50 } } });
+    x.reply.mockRejectedValue(apiError(code));
+
+    await runAutoplugCron();
+
+    expect(statusWrites().map((w) => w.values.status)).toEqual(["failed"]);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("holds the claim when the reply went out but the triggered write failed", async () => {
+    fixture.plugs = [plug("p1")];
+    x.singleTweet.mockResolvedValue({ data: { public_metrics: { like_count: 50 } } });
+    const update = mockDb.update.getMockImplementation()!;
+    mockDb.update.mockImplementation((table: unknown) => {
+      const chain = update(table) as { set: (v: Record<string, unknown>) => unknown };
+      return {
+        set: (values: Record<string, unknown>) => {
+          if (values.status === "triggered") {
+            return { where: () => Promise.reject(new Error("connection reset")) };
+          }
+          return chain.set(values);
+        },
+      };
+    });
+
+    await runAutoplugCron();
+
+    expect(x.reply).toHaveBeenCalledTimes(1);
+    expect(hold).toHaveBeenCalledWith("claim:p1");
   });
 
   /** No answer: the reply may be live, and a retry could post it twice. */

@@ -112,6 +112,8 @@ export async function platformStart(
     // State userId is the workspace resource owner (Teams Admin may differ from actor).
     const state = encrypt({
       userId: resourceUserId,
+      // Who started it: only they may finish it (see assertOAuthCallbackSession).
+      by: session.user.id,
       workspaceId,
       platform: "twitter_x",
       oauth_token_secret: oauth_token_secret,
@@ -127,6 +129,8 @@ export async function platformStart(
     // State for CSRF: userId + platform (callback will verify)
     const csrfState = encrypt({
       userId: resourceUserId,
+      // Who started it: only they may finish it (see assertOAuthCallbackSession).
+      by: session.user.id,
       workspaceId,
       platform: "twitter_x",
     });
@@ -194,6 +198,8 @@ export async function platformStart(
     // State only contains resource owner userId + platform + stateId (short, safe)
     state = encrypt({
       userId: resourceUserId,
+      // Who started it: only they may finish it (see assertOAuthCallbackSession).
+      by: session.user.id,
       workspaceId,
       platform: platform,
       stateId: stateId, // Reference to verifier in DB
@@ -210,6 +216,8 @@ export async function platformStart(
     // Standard OAuth flow - encrypt workspace resource owner + active workspace
     state = encrypt({
       userId: resourceUserId,
+      // Who started it: only they may finish it (see assertOAuthCallbackSession).
+      by: session.user.id,
       workspaceId,
       platform: platform,
       ...(returnToForConnect && { returnTo: returnToForConnect }),

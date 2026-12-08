@@ -19,3 +19,17 @@ describe("resolveScheduledAt wall times", () => {
     expect(res).toEqual({ ok: true, utc: new Date("2026-07-20T10:00:00Z") });
   });
 });
+
+describe("resolveScheduledAt does not depend on the server's own zone", () => {
+  it("accepts a wall time that falls in the host zone's DST gap", async () => {
+    const previous = process.env.TZ;
+    process.env.TZ = "America/New_York"; // 02:30 on 2026-03-08 does not exist here
+    try {
+      const res = await resolveScheduledAt("user-1", "2026-03-08T02:30:00+default");
+      expect(res).toEqual({ ok: true, utc: new Date("2026-03-08T02:30:00Z") });
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+});

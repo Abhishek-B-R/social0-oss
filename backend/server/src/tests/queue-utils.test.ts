@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromZonedTime } from "date-fns-tz";
-import { getNextAvailableSlot, type QueueSlot } from "../lib/queue-utils.js";
+import { getNextAvailableSlot, slotToNextUTCDate, type QueueSlot } from "../lib/queue-utils.js";
 
 const TZ = "America/New_York";
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
@@ -70,5 +70,25 @@ describe("getNextAvailableSlot", () => {
       FROM,
     );
     expect(next).toEqual({ utc: nineAm(20), slotId: "am" });
+  });
+});
+
+describe("slotToNextUTCDate does not depend on the server's own zone", () => {
+  it("keeps a 02:30 London slot when the host zone is in its DST gap", () => {
+    const previous = process.env.TZ;
+    process.env.TZ = "America/New_York"; // 02:30 on 2026-03-08 does not exist here
+    try {
+      const next = slotToNextUTCDate(
+        [0],
+        2,
+        30,
+        "Europe/London",
+        new Date("2026-03-07T12:00:00Z"),
+      );
+      expect(next.toISOString()).toBe("2026-03-08T02:30:00.000Z");
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 });

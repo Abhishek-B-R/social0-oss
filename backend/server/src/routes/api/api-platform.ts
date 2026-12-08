@@ -339,14 +339,21 @@ export async function registerApiPlatformRoutes(app: FastifyInstance) {
     if (!rate.allowed) {
       return reply.status(rate.status).send({ error: rate.error });
     }
-    const body = request.body as {
-      url?: string;
-      events?: string[];
-    };
-    if (!body.url || !body.events?.length) {
+    // The body is client input: a string `events` would reach `.filter`
+    // below and a non-string `url` the DNS check, both as a 500.
+    const body = (request.body ?? {}) as { url?: unknown; events?: unknown };
+    if (
+      typeof body.url !== "string" ||
+      !body.url ||
+      !Array.isArray(body.events) ||
+      body.events.length === 0 ||
+      !body.events.every((e): e is string => typeof e === "string")
+    ) {
       return reply.status(400).send({ error: "url and events required" });
     }
-    const unknown = invalidEvents(body.events);
+    const url = body.url;
+    const events = [...new Set(body.events)];
+    const unknown = invalidEvents(events);
     if (unknown.length > 0) {
       return reply.status(400).send({
         error: `Unknown event${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. Supported: ${WEBHOOK_EVENTS.join(", ")}`,
@@ -358,7 +365,7 @@ export async function registerApiPlatformRoutes(app: FastifyInstance) {
         error: `You can have up to ${MAX_WEBHOOK_SUBSCRIPTIONS} webhook endpoints. Delete one first.`,
       });
     }
-    if (!(await isAllowedWebhookUrl(body.url))) {
+    if (!(await isAllowedWebhookUrl(url))) {
       return reply.status(400).send({
         error:
           "Webhook URL must be a public https URL that resolves to a public address (no localhost or private networks).",
@@ -371,9 +378,9 @@ export async function registerApiPlatformRoutes(app: FastifyInstance) {
       .values({
         id: subscriptionId,
         userId,
-        url: body.url,
+        url,
         secret: encryptToken(secret, subscriptionId),
-        events: body.events,
+        events,
       })
       .returning({
         id: userWebhookSubscriptions.id,

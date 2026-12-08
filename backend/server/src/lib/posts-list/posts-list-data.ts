@@ -87,7 +87,7 @@ const PLATFORM_ORDER: readonly string[] = PLATFORMS.map((p) => p.id);
 const PLATFORM_NAMES = new Map<string, string>(PLATFORMS.map((p) => [p.id, p.name]));
 
 /** Escape LIKE wildcards so a search for "50%" means the text "50%". */
-function likePattern(query: string): string {
+export function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 

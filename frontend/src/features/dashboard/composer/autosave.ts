@@ -1,4 +1,9 @@
 import type { ComposerDraft, ComposerMedia } from "./types";
+import {
+  getTeamIdFromPathname,
+  readPersonalWorkspaceId,
+  readTeamWorkspaceId,
+} from "@/lib/dashboard-base-path";
 
 /**
  * Autosave for posts that don't exist on the server yet.
@@ -9,12 +14,28 @@ import type { ComposerDraft, ComposerMedia } from "./types";
  * - localStorage: text, accounts and settings (files can't be stored), so a
  *   reload or a closed tab still brings the words back.
  *
- * Keyed by workspace so a team post never shows up in the personal one.
+ * Keyed by workspace (`composerDraftScope`) so a post never shows up in
+ * another workspace's composer.
  */
 
 type Saved = { draft: ComposerDraft; savedAt: number };
 
+/**
+ * Autosave slot for the composer at `basePath`. Every workspace of a team
+ * shares the `/dashboard/teams/:id` base path (and every personal one
+ * `/dashboard`), so the workspace id is part of the key: otherwise a post
+ * written for one client came back in another client's composer. The id is
+ * written before a workspace switch reloads, so it is current here.
+ */
+export function composerDraftScope(basePath: string): string {
+  const teamId = getTeamIdFromPathname(basePath);
+  const workspaceId = teamId ? readTeamWorkspaceId(teamId) : readPersonalWorkspaceId();
+  return workspaceId ? `composer:${basePath}:${workspaceId}` : `composer:${basePath}`;
+}
+
 const memory = new Map<string, Saved>();
+/** Scopes whose latest save could not be stored (quota, private mode). */
+const memoryOnly = new Set<string>();
 const PREFIX = "social0-composer-autosave:";
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -49,18 +70,22 @@ export function saveLocalDraft(scope: string, draft: ComposerDraft): void {
       storageKey(scope),
       JSON.stringify({ draft: stripFiles(draft), savedAt }),
     );
+    memoryOnly.delete(scope);
   } catch {
     // private mode / quota: the in-memory copy still works this session
+    memoryOnly.add(scope);
   }
 }
 
-/** Most recent unsent draft for this workspace, if any. */
-export function loadLocalDraft(scope: string): Saved | null {
-  const mem = memory.get(scope);
-  if (mem) return mem;
+function readStored(scope: string): Saved | null | "unavailable" {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(storageKey(scope));
-    if (!raw) return null;
+    raw = localStorage.getItem(storageKey(scope));
+  } catch {
+    return "unavailable";
+  }
+  if (!raw) return null;
+  try {
     const parsed = JSON.parse(raw) as Saved;
     if (
       !parsed ||
@@ -78,6 +103,32 @@ export function loadLocalDraft(scope: string): Saved | null {
 }
 
 /**
+ * Most recent unsent draft for this workspace, if any.
+ *
+ * localStorage decides whether there is one, since every tab shares it: a
+ * post sent (or replaced) in another tab must not come back here from this
+ * tab's memory. The memory copy is used only when it is the save stored
+ * there, because it still holds the attached files.
+ */
+export function loadLocalDraft(scope: string): Saved | null {
+  const mem = memory.get(scope);
+  const stored = readStored(scope);
+  if (stored === "unavailable") return mem ?? null;
+  // This tab's last save never reached storage: keep it unless another tab
+  // has since stored something newer.
+  if (mem && memoryOnly.has(scope) && (!stored || stored.savedAt <= mem.savedAt)) {
+    return mem;
+  }
+  if (!stored) {
+    memory.delete(scope);
+    return null;
+  }
+  if (mem && mem.savedAt === stored.savedAt) return mem;
+  memory.delete(scope);
+  return stored;
+}
+
+/**
  * Second slot for a new post written while an older unsent one is kept in
  * the main slot (a prefilled composer, or a hand-off, met an earlier post the
  * person hasn't opened or discarded yet). Keeps the new post from being
@@ -89,6 +140,7 @@ export function newerScope(scope: string): string {
 
 export function clearLocalDraft(scope: string): void {
   memory.delete(scope);
+  memoryOnly.delete(scope);
   try {
     localStorage.removeItem(storageKey(scope));
   } catch {
