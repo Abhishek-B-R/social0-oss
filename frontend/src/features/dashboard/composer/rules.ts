@@ -3,6 +3,7 @@ import { getAccountsExceededByAttachments } from "@/lib/media-limits";
 import {
   getAccountsOverVideoLimit,
   getLimitForAccount,
+  postCharCount,
 } from "@/lib/platform-limits";
 import { reconnectUrl } from "@/lib/account-reconnect";
 import {
@@ -439,8 +440,8 @@ export function validateComposer(input: {
     const accs = of(network);
     const limit = Math.min(...accs.map((a) => getLimitForAccount(a)));
     const count = isThread
-      ? Math.max(0, ...draft.parts.map((p) => p.text.trim().length))
-      : Math.max(0, ...accs.map((a) => captionForAccount(draft, a).trim().length));
+      ? Math.max(0, ...draft.parts.map((p) => postCharCount(p.text.trim(), network)))
+      : Math.max(0, ...accs.map((a) => postCharCount(captionForAccount(draft, a).trim(), network)));
     const blocked = issues.find(
       (i) => i.accountIds.length > 0 && accs.every((a) => i.accountIds.includes(a.id)),
     );

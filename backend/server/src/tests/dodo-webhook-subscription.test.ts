@@ -11,6 +11,7 @@ type LiveSub = {
   next_billing_date: string;
   customer: { customer_id: string; email: string };
   metadata: Record<string, string>;
+  cancel_at_next_billing_date?: boolean;
 };
 
 const { store, mocks } = vi.hoisted(() => {
@@ -267,6 +268,33 @@ describe("dodo webhook subscription handling", () => {
     expect(mocks.setIfCanonical).toHaveBeenCalledTimes(1);
     expect(mocks.forceCancel).not.toHaveBeenCalled();
     expect(mocks.refund).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Cancelled in the app, then renewal re-enabled in Dodo's customer portal:
+   * the stored cancel flag must follow Dodo, or the plan lapses at
+   * next_billing_date with no grace.
+   */
+  it("syncs the live cancel-at-period-end flag from Dodo into the canonical write", async () => {
+    store.settings.set("user_1", { subscriptionId: "sub_A", subscriptionTier: "pro" });
+    await deliver(
+      "subscription.updated",
+      live({ ...sub("sub_A"), cancel_at_next_billing_date: false }),
+    );
+    expect(mocks.setIfCanonical).toHaveBeenLastCalledWith(
+      "user_1",
+      "sub_A",
+      expect.objectContaining({ cancelAtPeriodEnd: false }),
+    );
+    await deliver(
+      "subscription.updated",
+      live({ ...sub("sub_A"), cancel_at_next_billing_date: true }),
+    );
+    expect(mocks.setIfCanonical).toHaveBeenLastCalledWith(
+      "user_1",
+      "sub_A",
+      expect.objectContaining({ cancelAtPeriodEnd: true }),
+    );
   });
 
   /**

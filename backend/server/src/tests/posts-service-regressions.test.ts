@@ -141,6 +141,8 @@ import {
   postDeliveryInFlightSql,
   PUBLISH_DELAYED_WARNING,
   updatePost,
+  deleteDraft,
+  updateScheduledPostAutoFeatures,
 } from "../services/posts.js";
 import { SELECTED_ACCOUNT_OVER_PLAN_LIMIT_ERROR } from "../lib/post-account-refs.js";
 
@@ -657,5 +659,51 @@ describe("updatePost after its transaction committed", () => {
     expect(h.mockReserve).toHaveBeenCalledTimes(1);
     expect(h.mockRelease).not.toHaveBeenCalled();
     expect(h.mockDb.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteDraft", () => {
+  it("re-checks draft status under a row lock in one transaction", async () => {
+    h.mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(h.tx));
+    // Publish now claimed it between the click and the delete.
+    h.tx.select.mockReturnValueOnce(h.chain([{ id: POST_ID, status: "publishing" }]));
+
+    const res = await deleteDraft(POST_ID);
+
+    expect(res).toEqual({ success: false, error: "Only drafts can be deleted" });
+    expect(h.mockDb.transaction).toHaveBeenCalledTimes(1);
+    expect(h.tx.delete).not.toHaveBeenCalled();
+    expect(h.mockDb.delete).not.toHaveBeenCalled();
+    expect(h.mockDeletedWebhook).not.toHaveBeenCalled();
+  });
+
+  it("deletes a draft's publications and row inside the transaction", async () => {
+    h.mockDb.transaction.mockImplementation(async (cb: (tx: unknown) => unknown) => cb(h.tx));
+    h.tx.select.mockReturnValueOnce(h.chain([{ id: POST_ID, status: "draft" }]));
+    h.tx.delete.mockImplementation(() => h.chain(undefined));
+
+    expect(await deleteDraft(POST_ID)).toEqual({ success: true });
+    expect(h.tx.delete).toHaveBeenCalledTimes(2);
+    expect(h.mockDb.delete).not.toHaveBeenCalled();
+    expect(h.mockDeletedWebhook).toHaveBeenCalledWith("user-1", POST_ID);
+  });
+});
+
+describe("updateScheduledPostAutoFeatures", () => {
+  it("does not overwrite metadata once the cron claimed the post", async () => {
+    h.mockDb.select
+      .mockReturnValueOnce(h.chain([{ id: POST_ID, metadata: {}, status: "scheduled" }]))
+      .mockReturnValueOnce(h.chain([]));
+    const wheres: unknown[] = [];
+    // The claim moved it to `publishing`: the guarded update matches nothing.
+    h.mockDb.update.mockReturnValueOnce(whereRecordingChain([], wheres));
+
+    const res = await updateScheduledPostAutoFeatures(POST_ID, {
+      autoPlugConfig: null,
+      resurfaceConfig: null,
+    });
+
+    expect(res.success).toBe(false);
+    expect(render(wheres[0] as SQL)).toContain(`"status" = $`);
   });
 });

@@ -30,30 +30,19 @@ function knownSize(sizeBytes: number | null | undefined): number | null {
   return typeof sizeBytes === "number" && sizeBytes > 0 ? sizeBytes : null;
 }
 
-/** Fetch media by IDs; only return URLs that are on our allowlist (SSRF protection). */
+/**
+ * Fetch media by IDs; only return URLs that are on our allowlist (SSRF protection).
+ * In the post's `mediaIds` order: an `inArray` select has none, and Facebook /
+ * TikTok carousels and Threads parts publish in the order returned.
+ */
 export async function getMediaWithUrls(
   mediaIds: string[],
 ): Promise<{ url: string; mimeType: string; sizeBytes: number | null }[]> {
-  const allowed = getAllowedMediaOrigins();
-  if (!allowed.appUrl) return [];
-  const media = await db
-    .select({
-      url: mediaUploads.url,
-      mimeType: mediaUploads.mimeType,
-      sizeBytes: mediaUploads.sizeBytes,
-    })
-    .from(mediaUploads)
-    .where(inArray(mediaUploads.id, mediaIds));
-  return media
-    .filter((m): m is typeof m & { url: string; mimeType: string } => {
-      if (!m.url || !m.mimeType) return false;
-      return isPublishableMediaUrl(m.url, allowed);
-    })
-    .map((m) => ({
-      url: m.url,
-      mimeType: m.mimeType,
-      sizeBytes: knownSize(m.sizeBytes),
-    }));
+  return (await getOrderedMediaWithUrls(mediaIds)).map(({ url, mimeType, sizeBytes }) => ({
+    url,
+    mimeType,
+    sizeBytes,
+  }));
 }
 
 /** Fetch media by IDs with thumbnailUrl for videos (for Pinterest video pin cover). */

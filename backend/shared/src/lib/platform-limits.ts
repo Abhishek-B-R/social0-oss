@@ -213,6 +213,43 @@ export function getMostRestrictiveLimit(
   return Math.min(...accounts.map(getLimitForAccount));
 }
 
+// Copied from frontend/src/lib/platform-limits.ts (the SPA must not import shared); keep in sync.
+const graphemes =
+  typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter() : null;
+const URL_RE = /\bhttps?:\/\/[^\s]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?/gi;
+const EMOJI_RE = /\p{Extended_Pictographic}/u;
+const X_LIGHT: [number, number][] = [[0, 4351], [8192, 8205], [8208, 8223], [8242, 8247]];
+
+export function splitGraphemes(text: string): string[] {
+  return graphemes ? [...graphemes.segment(text)].map((s) => s.segment) : [...text];
+}
+
+function xGraphemeWeight(g: string): number {
+  if (EMOJI_RE.test(g)) return 2;
+  let n = 0;
+  for (const ch of g) {
+    const cp = ch.codePointAt(0) ?? 0;
+    n += X_LIGHT.some(([a, b]) => cp >= a && cp <= b) ? 1 : 2;
+  }
+  return n;
+}
+
+/** X's weighted length: links count 23, emoji 2, CJK and most non-Latin 2. */
+export function xWeightedLength(text: string): number {
+  let n = 0;
+  const rest = text.normalize("NFC").replace(URL_RE, () => {
+    n += 23;
+    return "";
+  });
+  for (const g of splitGraphemes(rest)) n += xGraphemeWeight(g);
+  return n;
+}
+
+/** Characters as the platform counts them (X weighted, others by grapheme). */
+export function postCharCount(text: string, platform: string): number {
+  return platform === "twitter_x" ? xWeightedLength(text) : splitGraphemes(text).length;
+}
+
 export function truncateCaptionForPlatform(
   caption: string,
   platform: string,
@@ -222,8 +259,29 @@ export function truncateCaptionForPlatform(
     platform,
     isTwitterPremium: isTwitterPremium ?? false,
   });
-  if (caption.length <= limit) return caption;
-  const truncated = caption.substring(0, limit - 3);
-  const lastSpace = truncated.lastIndexOf(" ");
-  return truncated.substring(0, lastSpace > 0 ? lastSpace : limit - 3) + "...";
+  if (postCharCount(caption, platform) <= limit) return caption;
+  // Tokens: a URL is one atomic unit (never cut inside a link), everything else a grapheme.
+  const isX = platform === "twitter_x";
+  const tokens: { text: string; cost: number }[] = [];
+  let last = 0;
+  const push = (chunk: string) => {
+    for (const g of splitGraphemes(chunk)) tokens.push({ text: g, cost: isX ? xGraphemeWeight(g) : 1 });
+  };
+  for (const m of caption.matchAll(URL_RE)) {
+    push(caption.slice(last, m.index));
+    tokens.push({ text: m[0], cost: isX ? 23 : [...splitGraphemes(m[0])].length });
+    last = m.index + m[0].length;
+  }
+  push(caption.slice(last));
+  let used = 0;
+  let end = 0;
+  while (end < tokens.length && used + tokens[end].cost <= limit - 3) used += tokens[end++].cost;
+  let cut = end;
+  for (let i = end - 1; i > 0; i--) {
+    if (/^\s$/.test(tokens[i].text)) {
+      cut = i;
+      break;
+    }
+  }
+  return tokens.slice(0, cut).map((t) => t.text).join("") + "...";
 }

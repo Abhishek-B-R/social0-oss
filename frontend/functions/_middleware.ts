@@ -363,9 +363,14 @@ const PRODUCTION_HOST = "social0.app";
 
 export async function onRequest(context: PagesContext) {
   const response = await handleRequest(context);
-  if (new URL(context.request.url).hostname === PRODUCTION_HOST) return response;
   const headers = new Headers(response.headers);
-  headers.set("x-robots-tag", "noindex, nofollow");
+  // No framing: the session cookie is SameSite=None, so a framed page (e.g. the
+  // MCP consent screen) could be clickjacked. `_headers` skips Function responses.
+  headers.set("x-frame-options", "DENY");
+  headers.set("content-security-policy", "frame-ancestors 'none'");
+  if (new URL(context.request.url).hostname !== PRODUCTION_HOST) {
+    headers.set("x-robots-tag", "noindex, nofollow");
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -380,8 +385,10 @@ async function handleRequest(context: PagesContext): Promise<Response> {
 
   // Trailing slash -> bare path (except "/")
   if (path.length > 1 && path.endsWith("/")) {
-    const bare = path.slice(0, -1) + url.search;
-    return Response.redirect(new URL(bare, url.origin).toString(), 301);
+    // Leading slashes collapsed: `//evil.com/` must not become the
+    // protocol-relative `//evil.com` (an open redirect off social0.app).
+    const bare = "/" + path.slice(0, -1).replace(/^\/+/, "");
+    return Response.redirect(`${url.origin}${bare}${url.search}`, 301);
   }
 
   path = normalizePath(path);
@@ -524,7 +531,12 @@ async function handleRequest(context: PagesContext): Promise<Response> {
   // before the JS bundle loads (scripts/prerender-landing.mjs).
   // Its ~1,600 words replace the shorter crawler article, so bots and people
   // get the same page and there is a single <h1>.
-  const landingHtml = (landingPrerender as { html: string }).html;
+  // Its JSON-LD duplicates the head block injectJsonLd already wrote (two
+  // FAQPage / Organization nodes on one page), so drop it.
+  const landingHtml = (landingPrerender as { html: string }).html.replace(
+    /<script type="application\/ld\+json">[\s\S]*?<\/script>/gi,
+    "",
+  );
   const body =
     path === "/" && landingHtml
       ? injectCrawlerHtml(withMeta, landingHtml).replace(

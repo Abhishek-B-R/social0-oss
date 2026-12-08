@@ -52,12 +52,13 @@ type PlatformStatus = {
 };
 
 function buildPlatformStatuses(events: JobProgressEvent[]): PlatformStatus[] {
+  // Keyed per account: two accounts on one platform must not hide each other's failure.
   const latestByPlatform = new Map<string, PlatformStatus>();
 
   for (const event of events) {
     if (!event.platform) continue;
     const failed = event.phase === "platform_failed";
-    latestByPlatform.set(event.platform, {
+    latestByPlatform.set(`${event.platform}:${event.connectedAccountId ?? ""}`, {
       platform: event.platform,
       connected_account_id: event.connectedAccountId ?? null,
       phase: event.phase,

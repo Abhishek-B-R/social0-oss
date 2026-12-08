@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
  */
 export default defineConfig({
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "functions/**/*.test.ts"],
     environment: "node",
   },
   resolve: {

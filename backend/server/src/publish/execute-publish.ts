@@ -778,6 +778,9 @@ export async function executePublish(
           })
           .from(mediaUploads)
           .where(inArray(mediaUploads.id, effectiveMediaIds));
+        // inArray returns rows in no order; LinkedIn shows images as stored.
+        const order = new Map(effectiveMediaIds.map((id, i) => [id, i]));
+        media.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 
         if (media.length > 0) {
           const images = media.filter((m) => m.mimeType?.startsWith("image/"));

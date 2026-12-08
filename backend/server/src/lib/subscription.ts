@@ -47,6 +47,8 @@ export async function setSubscriptionIfCanonical(
     customerId: string | null;
     /** Agency extra accounts from the Dodo add-ons; undefined keeps the stored count (Agency only). */
     extraAccounts?: number;
+    /** Dodo's live cancel-at-period-end flag; undefined keeps the stored one. */
+    cancelAtPeriodEnd?: boolean;
   },
 ): Promise<boolean> {
   const plan = {
@@ -56,6 +58,9 @@ export async function setSubscriptionIfCanonical(
     customerId: data.customerId,
     // A paid plan always marks the trial as used (setSubscription's GREATEST).
     hasUsedTrial: true,
+    ...(data.cancelAtPeriodEnd !== undefined
+      ? { subscriptionCancelAtPeriodEnd: data.cancelAtPeriodEnd }
+      : {}),
     // Extra accounts only exist on Agency; every other plan clears them.
     ...(data.tier !== "agency"
       ? { extraAccounts: 0 }

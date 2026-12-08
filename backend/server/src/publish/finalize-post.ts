@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
   claimPostMetadataKey,
@@ -24,17 +24,28 @@ async function loadPublicationRows(postId: string) {
   return db
     .select({
       status: postPublications.status,
-      platform: connectedAccounts.platform,
+      // A disconnected account leaves a failed row with no account: keep it, so
+      // the failure still counts (email, webhook, partial status).
+      platform: sql<string>`coalesce(${connectedAccounts.platform}::text, 'disconnected account')`,
       platformUsername: connectedAccounts.platformUsername,
       connectedAccountId: connectedAccounts.id,
       lastError: postPublications.lastError,
     })
     .from(postPublications)
-    .innerJoin(
+    .leftJoin(
       connectedAccounts,
       eq(postPublications.connectedAccountId, connectedAccounts.id),
     )
-    .where(eq(postPublications.postId, postId));
+    // Only a failed row may lack its account; an old pending orphan stays ignored.
+    .where(
+      and(
+        eq(postPublications.postId, postId),
+        or(
+          isNotNull(connectedAccounts.id),
+          eq(postPublications.status, "failed"),
+        ),
+      ),
+    );
 }
 
 /**

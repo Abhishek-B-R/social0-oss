@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { NetworkIcon, networkLabel } from "@/components/app";
 import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
+import { postCharCount } from "@/lib/platform-limits";
 import type { NetworkSummary } from "./rules";
 
 type Props = {
@@ -151,7 +152,7 @@ export function NetworkStrip({
               </p>
               {n.accounts.map((a) => {
                 const value = accountCaptions[a.id] ?? overrides[n.network] ?? mainText;
-                const over = value.trim().length > n.limit;
+                const over = postCharCount(value.trim(), n.network) > n.limit;
                 const handle = a.platformUsername?.trim() || label;
                 return (
                   <div key={a.id}>
@@ -176,7 +177,7 @@ export function NetworkStrip({
                       )}
                       aria-live="polite"
                     >
-                      {value.trim().length.toLocaleString()}/{n.limit.toLocaleString()}
+                      {postCharCount(value.trim(), n.network).toLocaleString()}/{n.limit.toLocaleString()}
                       {over ? " · will be trimmed" : ""}
                     </p>
                   </div>
@@ -186,7 +187,7 @@ export function NetworkStrip({
           );
         }
         const value = overrides[n.network] ?? "";
-        const over = value.trim().length > n.limit;
+        const over = postCharCount(value.trim(), n.network) > n.limit;
         return (
           <div
             key={`override-${n.network}`}
@@ -225,7 +226,7 @@ export function NetworkStrip({
               )}
               aria-live="polite"
             >
-              {value.trim().length.toLocaleString()}/{n.limit.toLocaleString()}
+              {postCharCount(value.trim(), n.network).toLocaleString()}/{n.limit.toLocaleString()}
               {over ? " · will be trimmed" : ""}
             </p>
           </div>

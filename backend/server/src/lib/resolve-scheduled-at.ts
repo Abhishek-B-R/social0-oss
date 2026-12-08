@@ -48,7 +48,16 @@ function wallTimeToUtc(
   const ms = Number((m[7] ?? "0").padEnd(3, "0"));
 
   const wall = new Date(year, month - 1, day, hour, minute, second, ms);
-  if (Number.isNaN(wall.getTime())) {
+  // Date rolls 2026-02-31 over to Mar 3 and T25:00 to the next day; refuse instead.
+  if (
+    Number.isNaN(wall.getTime()) ||
+    wall.getFullYear() !== year ||
+    wall.getMonth() !== month - 1 ||
+    wall.getDate() !== day ||
+    wall.getHours() !== hour ||
+    wall.getMinutes() !== minute ||
+    wall.getSeconds() !== second
+  ) {
     return { ok: false, error: "scheduledAt is not a valid datetime" };
   }
 

@@ -3,6 +3,7 @@
  */
 
 import { publishLog } from "@/lib/publish-log";
+import { splitGraphemes } from "@social0/shared";
 
 import type { Post, Pub, PublishPlatformResult, ThreadPart } from "./types";
 import { getThreadParts } from "./thread-parts";
@@ -443,12 +444,13 @@ async function publishBlueskyThread(
   jwt: string,
   did: string,
 ): Promise<PublishPlatformResult | null> {
-  const BLUESKY_MAX_TEXT = 3000;
+  // Bluesky enforces 300 graphemes; check every part before part 1 goes live.
+  const BLUESKY_MAX_TEXT = 300;
   for (let i = 0; i < parts.length; i++) {
-    if (parts[i].text.length > BLUESKY_MAX_TEXT) {
+    if (splitGraphemes(parts[i].text).length > BLUESKY_MAX_TEXT) {
       return {
         status: "failed",
-        lastError: `Bluesky thread part ${i + 1} is over ${BLUESKY_MAX_TEXT} characters.`,
+        lastError: `Bluesky thread part ${i + 1} is over ${BLUESKY_MAX_TEXT} graphemes.`,
         error: "Content too long",
       };
     }

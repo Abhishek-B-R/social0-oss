@@ -12,7 +12,7 @@ import {
   getConnectCallbackBaseUrl,
 } from "../lib/app-url.js";
 import { safeRedirect, rethrowRouteRedirect } from "../lib/redirect.js";
-import { checkAccountLimits } from "../lib/plan-limits.js";
+import { checkAccountLimits, syncConnectedAccountsToLimit } from "../lib/plan-limits.js";
 import { queueAgencyExtraAccountsSync } from "../lib/extra-accounts.js";
 import { AppRequest } from "../lib/http/http.js";
 import { mirrorProfileImageToR2, resolveProfileImageUrl } from "../lib/mirror-profile-image.js";
@@ -333,6 +333,8 @@ export async function igFbCallback(
         },
       });
       // Agency bills accounts above 59: update the add-on (never blocks).
+      // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+      await syncConnectedAccountsToLimit(userId).catch(() => {});
       queueAgencyExtraAccountsSync(userId, "connect");
 
       return safeRedirect(successRedirect, successRedirect);

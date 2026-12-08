@@ -792,3 +792,41 @@ describe("runPublishScheduledCron batching", () => {
     expect(result.processed.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("runPublishScheduledCron with every account disconnected", () => {
+  function noTargets() {
+    vi.mocked(loadPublicationTargets).mockResolvedValueOnce([]);
+  }
+
+  /** The post must fail with a reason and be finalized (email + webhook + slot). */
+  function expectSettled() {
+    expect(dispatch).not.toHaveBeenCalled();
+    const postFail = updates.find((u) => u.table === posts && u.failureReason !== STALE_PUBLISH_REASON && u.status === "failed" && u.failureReason);
+    expect(postFail?.failureReason).toMatch(/No connected account/);
+    const pubFail = updates.find((u) => u.table === postPublications);
+    expect(pubFail?.status).toBe("failed");
+    expect(pubFail?.lastError).toMatch(/No connected account/);
+    const slot = updates.find((u) => u.table === queuedPosts && u.status === "failed");
+    expect(slot).toBeDefined();
+    expect(finalize).toHaveBeenCalledWith(POST_ID, USER_ID);
+  }
+
+  it("posts scan: sets a reason, settles the slot and requests finalize", async () => {
+    fixture.scheduledPosts = [
+      { id: POST_ID, userId: USER_ID, scheduledAt: new Date(Date.now() - 60_000) },
+    ];
+    noTargets();
+    await runPublishScheduledCron();
+    expectSettled();
+  });
+
+  it("slot scan: sets a reason, settles the slot and requests finalize", async () => {
+    const due = new Date(Date.now() - 60_000);
+    fixture.queuedSlots = [
+      { id: "slot-row-1", postId: POST_ID, userId: USER_ID, scheduledFor: due },
+    ];
+    noTargets();
+    await runPublishScheduledCron();
+    expectSettled();
+  });
+});

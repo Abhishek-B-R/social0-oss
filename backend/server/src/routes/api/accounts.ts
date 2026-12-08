@@ -3,6 +3,7 @@ import { and, count, eq } from "drizzle-orm";
 import { resolveRequestActor, unauthorized } from "../../middleware/auth.js";
 import { db } from "../../db/index.js";
 import { connectedAccounts, postPublications } from "../../db/schema.js";
+import { deleteConnectedAccount } from "../../lib/delete-connected-account.js";
 import { revokeAccountGrant } from "../../lib/revoke-account-grant.js";
 import { queueAgencyExtraAccountsSync } from "../../lib/extra-accounts.js";
 import { requireWorkspacePermissionForActor } from "../../lib/workspace/session.js";
@@ -113,9 +114,7 @@ export async function registerAccountsRoutes(app: FastifyInstance) {
     // Best effort; skipped while another row still uses the same grant.
     await revokeAccountGrant(account);
 
-    await db
-      .delete(connectedAccounts)
-      .where(eq(connectedAccounts.id, accountId));
+    await deleteConnectedAccount(accountId);
     // Agency: one account fewer to bill (never below 0, no mid-cycle refund).
     queueAgencyExtraAccountsSync(account.userId, "disconnect");
 

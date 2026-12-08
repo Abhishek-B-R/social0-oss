@@ -172,6 +172,34 @@ describe("publishToBluesky thread media", () => {
   });
 });
 
+describe("publishToBluesky thread length", () => {
+  it("rejects an over-300-grapheme part before posting part 1", async () => {
+    const result = await publishToBluesky(
+      pub,
+      threadPost([
+        { text: "part one", mediaIds: [] },
+        { text: "x".repeat(301), mediaIds: [] },
+      ]),
+      "alice.bsky.social",
+      "app-password",
+    );
+
+    expect(result.status).toBe("failed");
+    expect(result.lastError).toContain("part 2");
+    expect(createRecordBodies).toHaveLength(0);
+  });
+
+  it("counts graphemes, so a 300-emoji part is accepted", async () => {
+    const result = await publishToBluesky(
+      pub,
+      threadPost([{ text: "👨‍👩‍👧".repeat(300), mediaIds: [] }, { text: "two", mediaIds: [] }]),
+      "alice.bsky.social",
+      "app-password",
+    );
+    expect(result.status).toBe("published");
+  });
+});
+
 describe("publishToBluesky single post media", () => {
   it("fails instead of publishing only the images that made it", async () => {
     const result = await publishToBluesky(

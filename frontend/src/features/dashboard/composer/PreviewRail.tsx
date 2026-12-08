@@ -4,7 +4,7 @@ import { AlertTriangle, PanelRightClose } from "lucide-react";
 import { AccountAvatar } from "@/components/AccountAvatar";
 import { NetworkIcon, networkLabel } from "@/components/app";
 import { loadCalendarPageData } from "@/api/dashboard-data";
-import { getLimitForAccount } from "@/lib/platform-limits";
+import { getLimitForAccount, postCharCount } from "@/lib/platform-limits";
 import { cn } from "@/lib/utils";
 import { captionFor, captionForAccount, type NetworkSummary } from "./rules";
 import { publishableParts } from "./payload";
@@ -142,7 +142,7 @@ function NetworkPreview({
               ? captionForAccount(draft, account)
               : captionFor(draft, network);
           const text = raw.trim();
-          const cut = limit != null && text.length > limit ? limit : null;
+          const cut = limit != null && postCharCount(text, network) > limit ? limit : null;
           const shown = Math.min(part.media.length, MEDIA_SHOWN[network] ?? 10);
           return (
             <div key={part.id} className={cn("relative flex gap-2.5", i > 0 && "pt-3")}>

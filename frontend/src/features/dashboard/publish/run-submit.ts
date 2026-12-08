@@ -222,13 +222,14 @@ export async function runSubmit(req: SubmitRequest): Promise<void> {
   if (xAccount && xRow?.status === "published") {
     if (draft.autoRepost) {
       try {
-        await createResurfaceSchedule(
+        const res = await createResurfaceSchedule(
           postId,
           "x",
           draft.autoRepost.intervalHours,
           draft.autoRepost.maxResurfaces,
           draft.autoRepost.plugComment?.trim() || null,
         );
+        if (!res.success) notes.push(`Auto-repost: ${res.error}`);
       } catch {
         notes.push("Auto-repost couldn't be set up. Turn it on from the post page.");
       }

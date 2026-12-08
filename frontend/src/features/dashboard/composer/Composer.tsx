@@ -103,6 +103,7 @@ import { THREAD_MAX_MEDIA_PER_POST, validateComposer } from "./rules";
 import { SchedulePanel } from "./SchedulePanel";
 import { SettingsPills } from "./SettingsPills";
 import { SplitButton, type SplitMenuItem } from "./SplitButton";
+import { chainAutosave } from "./autosave-chain";
 import { ThreadEditor } from "./ThreadEditor";
 import { formatShortTime, safeTimezone } from "./nl-time";
 import {
@@ -706,15 +707,14 @@ export function Composer(props: ComposerProps) {
       if (submittedRef.current) return;
       setServerSave({ status: "saving", rev: savingRev });
       try {
-        const call = updateDraft(
-          postId,
-          payload.content,
-          accountIds,
-          payload.mediaIds,
-          payload.metadata,
-        );
-        autosaveInFlight.current = call.catch(() => undefined);
-        const r = await call;
+        // One save at a time: overlapping requests can land out of order.
+        const { tail, result } = chainAutosave(autosaveInFlight.current, async () => {
+          if (submittedRef.current) return null;
+          return updateDraft(postId, payload.content, accountIds, payload.mediaIds, payload.metadata);
+        });
+        autosaveInFlight.current = tail;
+        const r = await result;
+        if (!r) return;
         if (submittedRef.current) return;
         setServerSave({ status: r.success ? "saved" : "error", rev: savingRev });
         if (r.success) {
@@ -1576,6 +1576,7 @@ export function Composer(props: ComposerProps) {
         <ThreadEditor
           parts={draft.parts}
           limit={threadLimit}
+          networks={validation.networks.map((n) => n.network)}
           onChangeText={(id, text) => setPart(id, (p) => ({ ...p, text }))}
           onAddFiles={(id, files) => void addFiles(id, files)}
           onRemoveMedia={removeMedia}

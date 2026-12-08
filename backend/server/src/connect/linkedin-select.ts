@@ -4,7 +4,7 @@ import { verification, connectedAccounts } from "../db/schema.js";
 import { reconnectedAtPatch } from "../lib/account-reconnect.js";
 import { eq, and, isNull } from "drizzle-orm";
 import { decryptToken, encryptToken } from "@social0/shared";
-import { checkAccountLimits } from "../lib/plan-limits.js";
+import { checkAccountLimits, syncConnectedAccountsToLimit } from "../lib/plan-limits.js";
 import { queueAgencyExtraAccountsSync } from "../lib/extra-accounts.js";
 import { accountLimitMessage } from "../lib/connections.js";
 import { logConnectBlocked } from "@social0/shared";
@@ -289,6 +289,8 @@ export async function liSelectPost(req: AppRequest) {
         platformAccountType: acc.platformAccountType,
       });
       // Agency bills accounts above 59: update the add-on (never blocks).
+      // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+      await syncConnectedAccountsToLimit(resourceUserId).catch(() => {});
       queueAgencyExtraAccountsSync(resourceUserId, "connect");
     }
   }

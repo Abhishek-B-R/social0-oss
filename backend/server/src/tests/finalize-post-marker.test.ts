@@ -15,6 +15,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 const h = vi.hoisted(() => ({
   select: vi.fn(),
+  leftJoin: vi.fn(),
   update: vi.fn(),
   set: vi.fn(),
   where: vi.fn(),
@@ -64,6 +65,9 @@ function chain(result: unknown = []): unknown {
           }
           return proxy;
         };
+      }
+      if (prop === "leftJoin") {
+        return (...a: unknown[]) => (h.leftJoin(...a), proxy);
       }
       return () => proxy;
     },
@@ -172,5 +176,31 @@ describe("markPostFinalized", () => {
     expect(
       sanitizePostMetadata({ [POST_FINALIZED_KEY]: "2026-01-01", keep: 1 }),
     ).toEqual({ keep: 1 });
+  });
+});
+
+describe("maybeFinalizePostPublish with a disconnected account", () => {
+  it("reads publications through a left join, so an account-less failed row still counts", async () => {
+    h.select.mockImplementation(() =>
+      chain([
+        pub("published", "twitter_x"),
+        {
+          status: "failed",
+          platform: "disconnected account",
+          platformUsername: null,
+          connectedAccountId: null,
+          lastError: "Account was disconnected before this post published",
+        },
+      ]),
+    );
+
+    await maybeFinalizePostPublish(POST_ID, USER_ID);
+
+    expect(h.leftJoin).toHaveBeenCalled();
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "partial" }),
+    );
+    expect(h.failureEmail).toHaveBeenCalledTimes(1);
+    expect(h.deliver).toHaveBeenCalledTimes(1);
   });
 });

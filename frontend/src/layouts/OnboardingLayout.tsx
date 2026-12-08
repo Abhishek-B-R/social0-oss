@@ -8,6 +8,8 @@ import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
 import { GridBackground } from "@/components/landing/GridBackground";
 import { LegalConsentGate } from "@/components/auth/LegalConsentGate";
 import { useQuery } from "@tanstack/react-query";
+import { ErrorState } from "@/components/app";
+import { onboardingGateState } from "./onboarding-gate";
 
 function OnboardingGateLoader() {
   return (
@@ -49,8 +51,13 @@ export function OnboardingLayout() {
   const { data: session, isPending } = useSession();
   const navigate = useNavigate();
 
-  const { data: status, isPending: statusPending } =
-    useQuery<OnboardingStatus | null>({
+  const {
+    data: status,
+    isPending: statusPending,
+    isError: statusFailed,
+    isFetching: statusFetching,
+    refetch: refetchStatus,
+  } = useQuery<OnboardingStatus | null>({
       queryKey: ["onboarding-status"],
       queryFn: getOnboardingStatus,
       enabled: !!session && session.user.emailVerified !== false,
@@ -82,11 +89,25 @@ export function OnboardingLayout() {
     null;
 
   // Don't paint onboarding chrome until we know they still need it.
-  if (isPending || !session || statusPending || !status) {
-    return <OnboardingGateLoader />;
-  }
-  if (status.onboardingCompleted) {
-    return <OnboardingGateLoader />;
+  const gate = onboardingGateState({
+    sessionPending: isPending,
+    hasSession: !!session,
+    statusPending,
+    hasStatus: !!status,
+    statusFailed,
+    completed: !!status?.onboardingCompleted,
+  });
+  if (gate === "loading") return <OnboardingGateLoader />;
+  if (gate === "error" || !status) {
+    return (
+      <div className="landing landing-page flex min-h-screen items-center justify-center bg-[#fafaf8] px-5 dark:bg-background">
+        <ErrorState
+          message="Couldn't load your setup."
+          onRetry={() => void refetchStatus()}
+          retrying={statusFetching}
+        />
+      </div>
+    );
   }
 
   return (

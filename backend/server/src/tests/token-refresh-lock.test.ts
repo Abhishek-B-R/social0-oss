@@ -154,6 +154,27 @@ describe("getValidToken behind the refresh lock", () => {
     );
   });
 
+  it("two forced waiters do not refresh at the same time", async () => {
+    holdLockBriefly();
+    let running = 0;
+    let maxConcurrent = 0;
+    mockGetValidYouTubeToken.mockImplementation(async () => {
+      running++;
+      maxConcurrent = Math.max(maxConcurrent, running);
+      await new Promise((r) => setTimeout(r, 30));
+      running--;
+      return "refreshed-token";
+    });
+
+    const tokens = await Promise.all([
+      getValidToken(accountId, "youtube", { forceRefresh: true }),
+      getValidToken(accountId, "youtube", { forceRefresh: true }),
+    ]);
+
+    expect(maxConcurrent).toBe(1);
+    expect(tokens[0]).toBe("refreshed-token");
+  });
+
   it("reads the stored token when the refresh was not forced", async () => {
     holdLockBriefly();
 

@@ -12,7 +12,7 @@ const OPEN_ID_A = "aaaaaaaa-1111-2222-3333-444444444444";
 const OPEN_ID_B = "bbbbbbbb-1111-2222-3333-444444444444";
 const CHANNEL_A = "UCaaaaaaaaaaaaaaaaaaaaaa";
 
-const { mockDb, mockDecrypt, checkAccountLimits } = vi.hoisted(() => ({
+const { mockDb, mockDecrypt, checkAccountLimits, syncConnectedAccountsToLimit } = vi.hoisted(() => ({
   mockDb: {
     query: {
       connectedAccounts: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -24,6 +24,7 @@ const { mockDb, mockDecrypt, checkAccountLimits } = vi.hoisted(() => ({
   },
   mockDecrypt: vi.fn(),
   checkAccountLimits: vi.fn(),
+  syncConnectedAccountsToLimit: vi.fn(),
 }));
 
 class RouteRedirect extends Error {
@@ -78,7 +79,7 @@ vi.mock("../lib/youtube-token.js", () => ({
   ) => next ?? existing,
   youtubeTokenExpiresAt: () => new Date(Date.now() + 3600_000),
 }));
-vi.mock("../lib/plan-limits.js", () => ({ checkAccountLimits }));
+vi.mock("../lib/plan-limits.js", () => ({ checkAccountLimits, syncConnectedAccountsToLimit }));
 vi.mock("../lib/billing-sync.js", () => ({
   syncSubscriptionForUserId: vi.fn(),
 }));
@@ -198,6 +199,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+  syncConnectedAccountsToLimit.mockResolvedValue(undefined);
   checkAccountLimits.mockResolvedValue({
     allowed: true,
     currentTotal: 1,
@@ -267,6 +269,9 @@ describe("TikTok connect: existing-row match", () => {
       platformUserId: OPEN_ID_B,
     });
     expect(values.mock.calls[0][0].id).not.toBe("acct-a");
+    // Parallel connects all pass the cap check; the re-sync after the insert
+    // turns the over-cap ones off.
+    expect(syncConnectedAccountsToLimit).toHaveBeenCalledWith("user-1");
   });
 
   it("reconnecting account A updates row A by open_id", async () => {

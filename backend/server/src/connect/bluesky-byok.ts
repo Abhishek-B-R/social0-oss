@@ -4,7 +4,7 @@ import { connectedAccounts } from "../db/schema.js";
 import { reconnectedAtPatch } from "../lib/account-reconnect.js";
 import { eq, and, isNull } from "drizzle-orm";
 import { encryptToken } from "@social0/shared";
-import { checkAccountLimits } from "../lib/plan-limits.js";
+import { checkAccountLimits, syncConnectedAccountsToLimit } from "../lib/plan-limits.js";
 import { queueAgencyExtraAccountsSync } from "../lib/extra-accounts.js";
 import crypto from "crypto";
 import { z } from "zod";
@@ -240,6 +240,8 @@ export async function blueskyByok(req: AppRequest) {
         isActive: true,
       });
       // Agency bills accounts above 59: update the add-on (never blocks).
+      // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+      await syncConnectedAccountsToLimit(resourceUserId).catch(() => {});
       queueAgencyExtraAccountsSync(resourceUserId, "connect");
 
       return Response.json({

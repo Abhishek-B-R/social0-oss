@@ -2,7 +2,7 @@ import { PLATFORM_OAUTH_CONFIG, Platform } from "../lib/platforms.js";
 import { db } from "../db/index.js";
 import { connectedAccounts, verification } from "../db/schema.js";
 import { reconnectedAtPatch, withReconnectedAt } from "../lib/account-reconnect.js";
-import { checkAccountLimits } from "../lib/plan-limits.js";
+import { checkAccountLimits, syncConnectedAccountsToLimit } from "../lib/plan-limits.js";
 import { queueAgencyExtraAccountsSync } from "../lib/extra-accounts.js";
 import { logConnectBlocked } from "@social0/shared";
 import { syncSubscriptionForUserId } from "../lib/billing-sync.js";
@@ -382,6 +382,8 @@ export async function platformCallback(
           isActive: true,
         });
         // Agency bills accounts above 59: update the add-on (never blocks).
+        // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+        await syncConnectedAccountsToLimit(userId).catch(() => {});
         queueAgencyExtraAccountsSync(userId, "connect");
       }
       try {
@@ -852,6 +854,8 @@ export async function platformCallback(
           scopes: grantedScopesForConnect("pinterest", tokens),
         });
         // Agency bills accounts above 59: update the add-on (never blocks).
+        // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+        await syncConnectedAccountsToLimit(userId).catch(() => {});
         queueAgencyExtraAccountsSync(userId, "connect");
       }
       return safeRedirect(successRedirect, successRedirect);
@@ -1395,6 +1399,8 @@ export async function platformCallback(
       scopes: grantedScopesForConnect(platform, tokens),
     });
     // Agency bills accounts above 59: update the add-on (never blocks).
+    // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+    await syncConnectedAccountsToLimit(userId).catch(() => {});
     queueAgencyExtraAccountsSync(userId, "connect");
 
     const insertRedirectUrl = isReauth

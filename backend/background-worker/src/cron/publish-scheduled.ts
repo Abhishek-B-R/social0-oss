@@ -237,6 +237,29 @@ async function failUndispatchedPost(
 }
 
 /**
+ * No publication has a live account (all disconnected, or none left): fail the
+ * undeliverable rows and the post with a reason, so finalize sends the failure
+ * email and webhook and settles the queue slot instead of failing it silently.
+ */
+async function failUntargetablePost(
+  postId: string,
+  userId: string,
+  requestFinalize: RequestFinalize,
+): Promise<void> {
+  const message = "No connected account left to publish to";
+  await db
+    .update(postPublications)
+    .set({ status: "failed", lastError: message, updatedAt: new Date() })
+    .where(
+      and(
+        eq(postPublications.postId, postId),
+        eq(postPublications.status, "pending"),
+      ),
+    );
+  await failUndispatchedPost(postId, userId, [], message, requestFinalize);
+}
+
+/**
  * Dispatch every target, and leave the post in a state the system can still
  * act on if that fails part way.
  *
@@ -456,10 +479,7 @@ async function enqueueClaimedPost(
   await claimSlotRowsForPost(postId, userId);
   const targets = await loadPublicationTargets({ postId, userId });
   if (targets.length === 0) {
-    await db
-      .update(posts)
-      .set({ status: "failed", updatedAt: new Date() })
-      .where(and(eq(posts.id, postId), eq(posts.userId, userId)));
+    await failUntargetablePost(postId, userId, requestFinalize);
     return false;
   }
 
@@ -564,14 +584,7 @@ async function claimAndEnqueueQueued(
 
   const targets = await loadPublicationTargets({ postId, userId });
   if (targets.length === 0) {
-    await db
-      .update(queuedPosts)
-      .set({ status: "failed" })
-      .where(eq(queuedPosts.id, queuedId));
-    await db
-      .update(posts)
-      .set({ status: "failed", updatedAt: new Date() })
-      .where(and(eq(posts.id, postId), eq(posts.userId, userId)));
+    await failUntargetablePost(postId, userId, requestFinalize);
     return false;
   }
 

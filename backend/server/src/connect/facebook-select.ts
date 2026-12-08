@@ -5,7 +5,7 @@ import { reconnectedAtPatch } from "../lib/account-reconnect.js";
 import { eq, and, isNull } from "drizzle-orm";
 import { decryptToken, encryptToken } from "@social0/shared";
 import { accountLimitMessage } from "../lib/connections.js";
-import { checkAccountLimits } from "../lib/plan-limits.js";
+import { checkAccountLimits, syncConnectedAccountsToLimit } from "../lib/plan-limits.js";
 import { queueAgencyExtraAccountsSync } from "../lib/extra-accounts.js";
 import { AppRequest } from "../lib/http/http.js";
 import crypto from "crypto";
@@ -221,6 +221,8 @@ export async function fbSelectPost(req: AppRequest) {
       scopes: FACEBOOK_PAGE_SCOPES,
     });
     // Agency bills accounts above 59: update the add-on (never blocks).
+    // Concurrent connects each pass the cap check before inserting: keep the oldest N active.
+    await syncConnectedAccountsToLimit(resourceUserId).catch(() => {});
     queueAgencyExtraAccountsSync(resourceUserId, "connect");
   }
 

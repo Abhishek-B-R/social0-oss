@@ -59,6 +59,8 @@ type DodoSubscriptionData = {
   metadata?: Record<string, string>;
   /** A plan change Dodo will apply at next_billing_date, if any. */
   scheduled_change?: { product_id?: string } | null;
+  /** Dodo's live cancel-at-period-end flag; undefined (event payload only) keeps the stored one. */
+  cancel_at_next_billing_date?: boolean | null;
   /** Add-ons on the subscription (Agency extra accounts). */
   addons?: Array<{ addon_id: string; quantity: number }> | null;
 };
@@ -225,6 +227,7 @@ async function handleSubscriptionActiveOrUpdated(payload: {
         subscriptionId: incomingSubId,
         customerId: data.customer?.customer_id ?? null,
         extraAccounts,
+        cancelAtPeriodEnd: data.cancel_at_next_billing_date ?? undefined,
       });
     } catch (err) {
       if (!isUniqueViolation(err, SUBSCRIPTION_ID_UNIQUE)) throw err;
@@ -797,6 +800,7 @@ function subscriptionDataFromDodo(
     scheduled_change: sub.scheduled_change
       ? { product_id: sub.scheduled_change.product_id }
       : null,
+    cancel_at_next_billing_date: sub.cancel_at_next_billing_date,
     addons: Array.isArray(sub.addons)
       ? sub.addons.map((a) => ({ addon_id: a.addon_id, quantity: a.quantity }))
       : null,

@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { AutoResizeTextarea } from "@/components/ui/AutoResizeTextarea";
 import { cn } from "@/lib/utils";
+import { postCharCount } from "@/lib/platform-limits";
 import { MediaTray } from "./MediaTray";
 import { THREAD_MAX_MEDIA_PER_POST } from "./rules";
 import type { ComposerPart } from "./types";
@@ -10,6 +11,8 @@ type Props = {
   parts: ComposerPart[];
   /** Strictest character limit across selected thread networks. */
   limit: number | null;
+  /** Selected thread networks; each counts characters its own way. */
+  networks: string[];
   onChangeText: (partId: string, text: string) => void;
   onAddFiles: (partId: string, files: File[]) => void;
   onRemoveMedia: (partId: string, mediaId: string) => void;
@@ -23,6 +26,7 @@ type Props = {
 export function ThreadEditor({
   parts,
   limit,
+  networks,
   onChangeText,
   onAddFiles,
   onRemoveMedia,
@@ -40,7 +44,10 @@ export function ThreadEditor({
       />
       {rest.map((part, i) => {
         const n = i + 2;
-        const len = part.text.trim().length;
+        const text = part.text.trim();
+        const len = networks.length
+          ? Math.max(...networks.map((net) => postCharCount(text, net)))
+          : text.length;
         const over = limit != null && len > limit;
         return (
           <div

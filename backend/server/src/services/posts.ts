@@ -1324,10 +1324,19 @@ export async function updateScheduledPostAutoFeatures(
       autoPlugConfig: opts.autoPlugConfig,
     });
 
-    await db
+    // status guard: a cron claim between the read and this write would have
+    // finalize claim keys (`_publishWebhookSentAt`...) that this stale copy drops.
+    const [updated] = await db
       .update(posts)
       .set({ metadata, updatedAt: new Date() })
-      .where(eq(posts.id, postId));
+      .where(and(eq(posts.id, postId), eq(posts.status, "scheduled")))
+      .returning({ id: posts.id });
+    if (!updated) {
+      return {
+        success: false,
+        error: "Auto features can only be edited on scheduled posts",
+      };
+    }
 
     return { success: true };
   } catch (e) {
@@ -1532,20 +1541,29 @@ export async function deleteDraft(postId: string): Promise<DeleteDraftResult> {
     return { success: false, error: "Invalid post ID" };
   }
   try {
-    const [post] = await db
-      .select({ id: posts.id, status: posts.status })
-      .from(posts)
-      .where(and(eq(posts.id, postId), postScopeCondition(ws.ctx)));
-    if (!post) {
+    // Locked + status re-checked in one transaction, like deletePost: a
+    // Publish now claiming the draft between a read and the delete would
+    // send a post Social0 then has no record of.
+    const result = await db.transaction(async (tx) => {
+      const [post] = await tx
+        .select({ id: posts.id, status: posts.status })
+        .from(posts)
+        .where(and(eq(posts.id, postId), postScopeCondition(ws.ctx)))
+        .for("update");
+      if (!post) return "not_found" as const;
+      if (post.status !== "draft") return "not_draft" as const;
+      await tx
+        .delete(postPublications)
+        .where(eq(postPublications.postId, postId));
+      await tx.delete(posts).where(eq(posts.id, postId));
+      return "deleted" as const;
+    });
+    if (result === "not_found") {
       return { success: false, error: "Post not found" };
     }
-    if (post.status !== "draft") {
+    if (result === "not_draft") {
       return { success: false, error: "Only drafts can be deleted" };
     }
-    await db
-      .delete(postPublications)
-      .where(eq(postPublications.postId, postId));
-    await db.delete(posts).where(eq(posts.id, postId));
     emitPostDeletedWebhook(ws.ctx.resourceUserId, postId);
     return { success: true };
   } catch (e) {

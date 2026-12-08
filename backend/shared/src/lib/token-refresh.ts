@@ -106,8 +106,13 @@ export async function getValidToken(
   // caller we waited on may only have read that same token. Refresh now that
   // the lock is free: `refreshTokenUnlocked` re-reads the account, so it
   // presents whatever refresh token that caller stored.
+  // Under the lock again: two forced waiters refreshing at once would present
+  // the same rotating refresh token twice, and the loser marks the account dead.
   if (options?.forceRefresh) {
-    return refreshTokenUnlocked(accountId, platform, options);
+    const retry = await withTokenRefreshLock(accountId, () =>
+      refreshTokenUnlocked(accountId, platform, options),
+    );
+    if (retry.refreshed) return retry.value;
   }
 
   // Another caller just refreshed this account. Read what they stored rather

@@ -13,7 +13,8 @@ const CONTENT_LIMITS: Record<string, { max: number; name: string }> = {
   youtube: { max: 5000, name: "YouTube Shorts" },
   pinterest: { max: 500, name: "Pinterest" }, // description
   instagram: { max: 2_200, name: "Instagram" }, // caption
-  tiktok: { max: 2_200, name: "TikTok" },
+  // Photo descriptions take 4000; the video publisher trims its caption to 2200.
+  tiktok: { max: 4_000, name: "TikTok" },
   threads: { max: 500, name: "Threads" },
   linkedin: { max: 3000, name: "LinkedIn" },
   twitter_x: { max: 280, name: "X (Twitter)" },
