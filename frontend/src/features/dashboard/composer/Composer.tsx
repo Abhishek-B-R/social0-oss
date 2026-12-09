@@ -71,6 +71,7 @@ import { AccountPicker } from "./AccountPicker";
 import {
   clearLocalDraft,
   clearPendingRestore,
+  adoptLegacyDraft,
   composerDraftScope,
   getPendingRestore,
   hasContent,
@@ -105,6 +106,8 @@ import { SchedulePanel } from "./SchedulePanel";
 import { SettingsPills } from "./SettingsPills";
 import { SplitButton, type SplitMenuItem } from "./SplitButton";
 import { chainAutosave } from "./autosave-chain";
+import type { WorkspacesListResponse } from "@/api/team";
+import { WORKSPACES_QUERY_KEY } from "@/lib/team-query-keys";
 import { ThreadEditor } from "./ThreadEditor";
 import { formatShortTime, safeTimezone } from "./nl-time";
 import {
@@ -373,7 +376,11 @@ export function Composer(props: ComposerProps) {
   const nextSlotQ = useNextSlot(signedIn && perms.canCreatePosts, heldSlots);
   const nextSlot = nextSlotQ.data ?? null;
 
-  const [scope] = useState(() => composerDraftScope(basePath));
+  const [scope] = useState(() => {
+    const known = queryClient.getQueryData<WorkspacesListResponse>(WORKSPACES_QUERY_KEY);
+    adoptLegacyDraft(basePath, known?.workspaces.length);
+    return composerDraftScope(basePath);
+  });
   const [init] = useState(() => initialDraft(props, scope));
   const [{ draft, restoredLocal }, setState] = useState(() => ({
     draft: init.draft,

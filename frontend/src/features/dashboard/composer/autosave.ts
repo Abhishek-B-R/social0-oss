@@ -18,7 +18,7 @@ import {
  * another workspace's composer.
  */
 
-type Saved = { draft: ComposerDraft; savedAt: number };
+type Saved = { draft: ComposerDraft; savedAt: number; workspaceId?: string };
 
 /**
  * Autosave slot for the composer at `basePath`. Every workspace of a team
@@ -27,9 +27,13 @@ type Saved = { draft: ComposerDraft; savedAt: number };
  * written for one client came back in another client's composer. The id is
  * written before a workspace switch reloads, so it is current here.
  */
-export function composerDraftScope(basePath: string): string {
+function currentWorkspaceId(basePath: string): string | null {
   const teamId = getTeamIdFromPathname(basePath);
-  const workspaceId = teamId ? readTeamWorkspaceId(teamId) : readPersonalWorkspaceId();
+  return teamId ? readTeamWorkspaceId(teamId) : readPersonalWorkspaceId();
+}
+
+export function composerDraftScope(basePath: string): string {
+  const workspaceId = currentWorkspaceId(basePath);
   return workspaceId ? `composer:${basePath}:${workspaceId}` : `composer:${basePath}`;
 }
 
@@ -126,6 +130,32 @@ export function loadLocalDraft(scope: string): Saved | null {
   if (mem && mem.savedAt === stored.savedAt) return mem;
   memory.delete(scope);
   return stored;
+}
+
+/**
+ * Drafts saved before the workspace id joined the key sit under
+ * `composer:${basePath}`. Move one to the current key, once, when nothing is
+ * saved there yet. It is adopted only if it names this workspace, or names
+ * none and the user has exactly one (`workspaceCount`; unknown = skip), so a
+ * draft never lands in another workspace. The original save time is kept, so
+ * the expiry doesn't restart.
+ */
+export function adoptLegacyDraft(basePath: string, workspaceCount: number | undefined): void {
+  const workspaceId = currentWorkspaceId(basePath);
+  if (!workspaceId || loadLocalDraft(composerDraftScope(basePath))) return;
+  const legacy = `composer:${basePath}`;
+  const old = readStored(legacy);
+  if (!old || old === "unavailable") return;
+  if (old.workspaceId ? old.workspaceId !== workspaceId : workspaceCount !== 1) return;
+  try {
+    localStorage.setItem(
+      storageKey(composerDraftScope(basePath)),
+      JSON.stringify({ draft: old.draft, savedAt: old.savedAt }),
+    );
+    localStorage.removeItem(storageKey(legacy));
+  } catch {
+    // keep the legacy copy; the next load tries again
+  }
 }
 
 /**

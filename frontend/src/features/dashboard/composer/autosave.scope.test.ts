@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { composerDraftScope, loadLocalDraft, saveLocalDraft } from "./autosave";
+import { adoptLegacyDraft, composerDraftScope, loadLocalDraft, saveLocalDraft } from "./autosave";
 import type { ComposerDraft } from "./types";
 
 function memoryStorage(): Storage {
@@ -92,5 +92,56 @@ describe("loadLocalDraft when storage is full", () => {
     vi.stubGlobal("localStorage", failing);
     saveLocalDraft("full", draft("unsaved words"));
     expect(loadLocalDraft("full")?.draft.parts[0]?.text).toBe("unsaved words");
+  });
+});
+
+describe("adoptLegacyDraft", () => {
+  const BASE = "/dashboard/teams/T";
+  const legacyKey = "social0-composer-autosave:composer:/dashboard/teams/T";
+  const newKey = () => `social0-composer-autosave:${composerDraftScope(BASE)}`;
+  const putLegacy = (text: string, extra: object = {}, savedAt = Date.now() - 1000) =>
+    localStorage.setItem(legacyKey, JSON.stringify({ draft: draft(text), savedAt, ...extra }));
+  beforeEach(() => localStorage.setItem("social0.teamWorkspaceId:T", "W1"));
+
+  it("migrates the legacy draft, keeps its save time, removes the old key", () => {
+    putLegacy("old words", {}, 12345 + Date.now() - 20000);
+    const savedAt = JSON.parse(localStorage.getItem(legacyKey)!).savedAt;
+    adoptLegacyDraft(BASE, 1);
+    expect(loadLocalDraft(composerDraftScope(BASE))?.draft.parts[0]?.text).toBe("old words");
+    expect(JSON.parse(localStorage.getItem(newKey())!).savedAt).toBe(savedAt);
+    expect(localStorage.getItem(legacyKey)).toBeNull();
+  });
+
+  it("adopts a draft that names this workspace even with several workspaces", () => {
+    putLegacy("mine", { workspaceId: "W1" });
+    adoptLegacyDraft(BASE, 3);
+    expect(loadLocalDraft(composerDraftScope(BASE))?.draft.parts[0]?.text).toBe("mine");
+  });
+
+  it("does not adopt another workspace's draft or an unmarked one among several", () => {
+    putLegacy("theirs", { workspaceId: "W2" });
+    adoptLegacyDraft(BASE, 1);
+    expect(localStorage.getItem(newKey())).toBeNull();
+    putLegacy("unmarked");
+    adoptLegacyDraft(BASE, 2);
+    adoptLegacyDraft(BASE, undefined);
+    expect(localStorage.getItem(newKey())).toBeNull();
+    expect(localStorage.getItem(legacyKey)).not.toBeNull();
+  });
+
+  it("does nothing without a legacy draft or when it has expired", () => {
+    adoptLegacyDraft(BASE, 1);
+    expect(localStorage.getItem(newKey())).toBeNull();
+    putLegacy("stale", {}, Date.now() - 8 * 24 * 60 * 60 * 1000);
+    adoptLegacyDraft(BASE, 1);
+    expect(localStorage.getItem(newKey())).toBeNull();
+  });
+
+  it("lets a draft under the new key win", () => {
+    saveLocalDraft(composerDraftScope(BASE), draft("new"));
+    putLegacy("old");
+    adoptLegacyDraft(BASE, 1);
+    expect(loadLocalDraft(composerDraftScope(BASE))?.draft.parts[0]?.text).toBe("new");
+    expect(localStorage.getItem(legacyKey)).not.toBeNull();
   });
 });
