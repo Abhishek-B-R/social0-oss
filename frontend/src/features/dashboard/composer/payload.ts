@@ -165,15 +165,19 @@ export function buildMetadata(input: {
     const coverImageUrl = type === "video" ? draft.instagram.coverImageUrl?.trim() : undefined;
     const firstComment = draft.instagram.firstComment?.trim();
     const collaborators = draft.instagram.collaborators ?? [];
+    // A story takes no caption, cover, comment or collaborators.
+    const isStory = draft.instagram.isStory === true && (type === "image" || type === "video");
     metadata.instagram = Object.fromEntries(
       instagram.map((a) => [
         a.id,
-        {
-          ...(coverImageUrl ? { coverImageUrl } : {}),
-          isTrialReel: type === "video" && draft.instagram.isTrialReel,
-          ...(firstComment ? { firstComment: firstComment.slice(0, 2200) } : {}),
-          ...(collaborators.length ? { collaborators: collaborators.slice(0, 3) } : {}),
-        },
+        isStory
+          ? { isTrialReel: false, isStory: true }
+          : {
+              ...(coverImageUrl ? { coverImageUrl } : {}),
+              isTrialReel: type === "video" && draft.instagram.isTrialReel,
+              ...(firstComment ? { firstComment: firstComment.slice(0, 2200) } : {}),
+              ...(collaborators.length ? { collaborators: collaborators.slice(0, 3) } : {}),
+            },
       ]),
     );
   }
@@ -415,6 +419,7 @@ export function draftFromPost(
     instagram: {
       ...(coverImageUrl ? { coverImageUrl } : {}),
       isTrialReel: igSaved?.isTrialReel === true,
+      ...(igSaved?.isStory === true ? { isStory: true } : {}),
       ...(typeof igSaved?.firstComment === "string" ? { firstComment: igSaved.firstComment } : {}),
       ...(Array.isArray(igSaved?.collaborators)
         ? {

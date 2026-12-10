@@ -1,5 +1,5 @@
 /**
- * Instagram Graph API publish (feed, carousel, reels).
+ * Instagram Graph API publish (feed, carousel, reels, stories).
  */
 
 import { publishLog } from "@/lib/publish-log";
@@ -22,6 +22,15 @@ export function instagramCollaborators(raw: unknown): string[] | undefined {
     ),
   ].slice(0, 3);
   return names.length ? names : undefined;
+}
+
+/** Per-account "post as a story" flag saved in post metadata (`metadata.instagram[accountId].isStory`). */
+export function isInstagramStory(saved: unknown): boolean {
+  return (
+    typeof saved === "object" &&
+    saved !== null &&
+    (saved as { isStory?: unknown }).isStory === true
+  );
 }
 
 export async function publishToInstagram(
@@ -53,13 +62,53 @@ export async function publishToInstagram(
     return { status: "failed", lastError: hint, error: "No media" };
   }
 
+  const isStory = instagramOptions?.isStory === true;
+  if (isStory && orderedMedia.length > 1) {
+    return {
+      status: "failed",
+      lastError: "An Instagram story takes one image or video. Remove the extra media or post it to the feed instead.",
+      error: "Too much media for a story",
+    };
+  }
+
   let containerData: {
     id?: string;
     error?: { message?: string; type?: string; code?: number };
   };
 
-  // Handle carousel (multiple items: images and/or videos, up to 10)
-  if (orderedMedia.length > 1) {
+  if (isStory) {
+    // Story: one image or video. Stories take no caption, collaborators or
+    // comments, so none are sent. Video and image polling below apply as-is.
+    const item = orderedMedia[0];
+    const storyBody = item.mimeType.startsWith("video/")
+      ? { media_type: "STORIES", video_url: item.url }
+      : { media_type: "STORIES", image_url: item.url };
+    const containerRes = await fetch(
+      `https://graph.instagram.com/v21.0/${igUserId}/media`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(storyBody),
+      },
+    );
+    containerData = (await containerRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string; type?: string; code?: number };
+    };
+    if (!containerRes.ok || !containerData.id) {
+      const err = containerData.error?.message ?? `HTTP ${containerRes.status}`;
+      publishLog.error("Instagram story container creation failed:", {
+        status: containerRes.status,
+        error: containerData.error,
+      });
+      return { status: "failed", lastError: err, error: err };
+    }
+    publishLog.info("✅ Instagram story container created:", { containerId: containerData.id });
+  } else if (orderedMedia.length > 1) {
+    // Handle carousel (multiple items: images and/or videos, up to 10)
     publishLog.info(`📸 Creating Instagram carousel with ${orderedMedia.length} items (images + videos)...`,);
 
     const createdItems: { id: string; isVideo: boolean }[] = [];
@@ -531,7 +580,8 @@ export async function publishToInstagram(
     : profileFallback;
 
   // The post is live: a failed first comment is logged, never a failed post.
-  const firstComment = instagramOptions?.firstComment?.trim();
+  // Stories can't be commented on by the API.
+  const firstComment = isStory ? undefined : instagramOptions?.firstComment?.trim();
   if (publishData.id && firstComment) {
     try {
       const res = await fetch(

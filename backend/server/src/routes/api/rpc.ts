@@ -17,6 +17,7 @@ import * as posts from "../../services/posts.js";
 import * as publish from "../../services/publish.js";
 import * as resurface from "../../services/resurface.js";
 import * as settings from "../../services/settings.js";
+import * as snippets from "../../services/snippets.js";
 import * as analytics from "../../services/analytics.js";
 import * as inbox from "../../services/inbox.js";
 
@@ -49,6 +50,9 @@ const RPC_MUTATION_HANDLERS = new Set([
   "settings.updateTimezone",
   "settings.signOutAllDevices",
   "settings.deleteAccount",
+  "snippets.createSnippet",
+  "snippets.updateSnippet",
+  "snippets.deleteSnippet",
   "onboarding.setOnboardingGoal",
   "onboarding.setOnboardingCompleted",
   "onboarding.setSignupSource",
@@ -137,6 +141,10 @@ const RPC_HANDLERS: Record<string, RpcHandler> = Object.assign(
     "settings.updateTimezone": settings.updateTimezone,
     "settings.signOutAllDevices": settings.signOutAllDevices,
     "settings.deleteAccount": settings.deleteAccount,
+    "snippets.listSnippets": snippets.listSnippets,
+    "snippets.createSnippet": snippets.createSnippet,
+    "snippets.updateSnippet": snippets.updateSnippet,
+    "snippets.deleteSnippet": snippets.deleteSnippet,
   },
 );
 

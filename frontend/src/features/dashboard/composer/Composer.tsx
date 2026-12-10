@@ -104,6 +104,8 @@ import { PreviewRail } from "./PreviewRail";
 import { THREAD_MAX_MEDIA_PER_POST, validateComposer } from "./rules";
 import { SchedulePanel } from "./SchedulePanel";
 import { SettingsPills } from "./SettingsPills";
+import { SnippetsMenu } from "./SnippetsMenu";
+import { insertSnippet } from "./snippet-insert";
 import { SplitButton, type SplitMenuItem } from "./SplitButton";
 import { chainAutosave } from "./autosave-chain";
 import type { WorkspacesListResponse } from "@/api/team";
@@ -1500,6 +1502,26 @@ export function Composer(props: ComposerProps) {
                 <ListPlus className="size-4" aria-hidden />
                 Make it a thread
               </button>
+            ) : null}
+            {signedIn && !isGuest && perms.canCreatePosts ? (
+              <SnippetsMenu
+                scope={scope}
+                caption={part0.text}
+                onInsert={(body) => {
+                  const el = textRef.current;
+                  const current = part0.text;
+                  const start = el ? el.selectionStart : current.length;
+                  const end = el ? el.selectionEnd : current.length;
+                  const next = insertSnippet(current, body, start, end);
+                  setPart(part0.id, (p) => ({ ...p, text: next.text }));
+                  requestAnimationFrame(() => {
+                    const t = textRef.current;
+                    if (!t) return;
+                    t.focus();
+                    t.setSelectionRange(next.cursor, next.cursor);
+                  });
+                }}
+              />
             ) : null}
           </div>
           <span className="pr-1 text-xs tabular-nums text-text-muted" aria-live="polite">

@@ -75,6 +75,21 @@ export function SettingsPills(props: Props) {
   const showYouTube = type === "video" && of("youtube").length > 0;
   const showInstagram = type !== "text" && type !== "threads" && of("instagram").length > 0;
 
+  const ig = draft.instagram;
+  const igCollabs = ig.collaborators?.length ?? 0;
+  const instagramLabel =
+    ((type === "image" || type === "video") && ig.isStory
+      ? ["Story"]
+      : [
+          type === "video" && ig.coverImageUrl ? "Cover set" : null,
+          type === "video" && ig.isTrialReel ? "Trial reel" : null,
+          ig.firstComment?.trim() ? "First comment" : null,
+          igCollabs ? `${igCollabs} collaborator${igCollabs > 1 ? "s" : ""}` : null,
+        ]
+    )
+      .filter(Boolean)
+      .join(" · ") || "Instagram settings";
+
   const tiktokRef = useRef<HTMLButtonElement>(null);
   const xRef = useRef<HTMLButtonElement>(null);
   const pinterestRef = useRef<HTMLButtonElement>(null);
@@ -155,16 +170,7 @@ export function SettingsPills(props: Props) {
         <Pill
           refEl={instagramRef}
           icon={<NetworkIcon network="instagram" size={12} label="" />}
-          label={
-            [
-              type === "video" && draft.instagram.coverImageUrl ? "Cover set" : null,
-              type === "video" && draft.instagram.isTrialReel ? "Trial reel" : null,
-              draft.instagram.firstComment?.trim() ? "First comment" : null,
-              draft.instagram.collaborators?.length
-                ? `${draft.instagram.collaborators.length} collaborator${draft.instagram.collaborators.length > 1 ? "s" : ""}`
-                : null,
-            ].filter(Boolean).join(" · ") || "Instagram settings"
-          }
+          label={instagramLabel}
           active={open === "instagram"}
           onClick={() => toggle("instagram")}
         />
@@ -265,6 +271,7 @@ export function SettingsPills(props: Props) {
           value={draft.instagram}
           onChange={(instagram) => update({ instagram })}
           isReel={type === "video"}
+          canStory={type === "image" || type === "video"}
         />
       </Popover>
 
@@ -691,10 +698,12 @@ function InstagramPanel({
   value,
   onChange,
   isReel,
+  canStory,
 }: {
   value: ComposerDraft["instagram"];
   onChange: (v: ComposerDraft["instagram"]) => void;
   isReel: boolean;
+  canStory: boolean;
 }) {
   const [collabText, setCollabText] = useState((value.collaborators ?? []).map((c) => `@${c}`).join(", "));
   const collabs = value.collaborators ?? [];
@@ -737,8 +746,27 @@ function InstagramPanel({
       </div>
     </>
   );
-  if (!isReel) return <div className="space-y-4">{extras}</div>;
-  return <ReelPanel value={value} onChange={onChange} extras={extras} />;
+  const story = canStory ? (
+    <Toggle
+      checked={value.isStory === true}
+      onCheckedChange={(isStory) => onChange({ ...value, isStory })}
+      label="Post as a story"
+      description="One image or video, shown for 24 hours. Stories have no caption, first comment or collaborators."
+    />
+  ) : null;
+  if (canStory && value.isStory) return <div className="space-y-4">{story}</div>;
+  const body = isReel ? (
+    <ReelPanel value={value} onChange={onChange} extras={extras} />
+  ) : (
+    <div className="space-y-4">{extras}</div>
+  );
+  if (!story) return body;
+  return (
+    <div className="space-y-4">
+      {story}
+      <div className="border-t border-border pt-3">{body}</div>
+    </div>
+  );
 }
 
 function ReelPanel({

@@ -38,6 +38,8 @@ export type PlatformPublishOptions = {
     isTrialReel: boolean;
     collaborators?: string[];
     firstComment?: string;
+    /** Post as a story (one image or video, no caption). */
+    isStory?: boolean;
   };
   tiktok?: TikTokPlatformOptions;
 };

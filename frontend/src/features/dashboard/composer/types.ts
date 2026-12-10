@@ -52,6 +52,8 @@ export type InstagramReelConfig = {
   firstComment?: string;
   /** Up to 3 usernames invited as collaborators. */
   collaborators?: string[];
+  /** Post as a story: one image or video, no caption, comment or collaborators. */
+  isStory?: boolean;
 };
 
 export type YouTubeVisibility = "public" | "unlisted" | "private";

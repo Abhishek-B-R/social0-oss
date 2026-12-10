@@ -1,7 +1,7 @@
 # Social0: Product features
 
-Complete list of what Social0 offers today, based on the live app (`react-frontend/`) and API (`backend/server/`).  
-Plan gates reflect `react-frontend/src/lib/plans.ts` and the pricing page.
+Complete list of what Social0 offers today, based on the live app (`frontend/`) and API (`backend/server/`).  
+Plan gates reflect `frontend/src/lib/plans.ts` and the pricing page.
 
 ---
 
@@ -21,7 +21,7 @@ Plan gates reflect `react-frontend/src/lib/plans.ts` and the pricing page.
 | -------- | -------------- | ----- |
 | **X (Twitter)** | OAuth 1.0a | Premium-aware character limits; threads |
 | **LinkedIn** | OAuth 2 | Personal profiles and company pages (per OAuth scopes) |
-| **Instagram** | Meta OAuth | Direct Instagram or via linked Facebook Page |
+| **Instagram** | Meta OAuth | Direct Instagram or via linked Facebook Page; feed, carousels, Reels and Stories |
 | **Facebook** | Meta OAuth | **Pages only** (not personal profiles) |
 | **Threads** | Meta OAuth | Text, images, video |
 | **TikTok** | TikTok Login Kit (PKCE) | Video and photo posts; privacy/title/branded-content settings |
@@ -49,6 +49,8 @@ Plan gates reflect `react-frontend/src/lib/plans.ts` and the pricing page.
 - **Carousel / multi-image**: image collections and Instagram-style carousels (every plan)
 - **Aspect-ratio guidance**: video dimension hints before upload
 - **Drag-and-drop media**: images and videos in composer and create forms
+- **Instagram Stories**: Instagram settings → **Post as a story** (image or video posts, one media item). Stories carry no caption, first comment or collaborators; the caption stays on the post for other networks. `/v1` and MCP: `platform_options.instagram.story: true`
+- **Saved captions & hashtag sets**: **Saved** in the composer toolbar inserts a saved snippet at the cursor or saves the current caption. Shared per workspace (Main or team workspace); up to 200 per workspace (`snippets.*` RPC, `caption_snippets` table)
 - **Drafts**: save work in progress; edit later from Posts → Drafts
 - **Edit scheduled posts**: update content, accounts, or schedule before publish time
 - **Post again**: republish or retry from post detail
@@ -192,7 +194,7 @@ FIXME: the analytics card still renders for any published/partial post; non-live
 - **Auth**: email sign-up/sign-in, Google OAuth, email verification, forgot/reset password
 - **Guest dashboard**: browse dashboard UI without signing in (test mode; cannot post)
 - **Onboarding**: guided setup after sign-up (goal → connect → optional plan → first post)
-- **Billing**: Stripe/Dodo checkout, plan change, cancel, portal
+- **Billing**: Dodo Payments checkout, plan change, cancel, portal
 - **Settings**: display name, avatar, timezone, platform preferences, automation emails, post-failure emails, sign out all devices
 - **Feedback**: embedded Canny board (`/dashboard/feedback`)
 - **Documentation links**: in-app links to [docs.social0.app](https://docs.social0.app)
@@ -206,6 +208,7 @@ FIXME: the analytics card still renders for any published/partial post; non-live
 - **Per-platform publish status**: success/failure per account on each post
 - **Failure reasons**: stored and shown when a platform publish fails
 - **Email on post failure**: optional notification (Settings)
+- **Empty-schedule reminder**: one email when a user's last scheduled post has gone out and nothing else is scheduled or queued (at most every 14 days; off with Automation emails). Runs in the 10-minute lifecycle cron (`lib/queue-empty-reminder.ts`)
 - **Payment-failed banner**: prompt to update payment when billing fails and publish is blocked
 - **Free-tier post allowance**: limited lifetime posts on Free before upgrade required
 

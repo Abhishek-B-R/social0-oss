@@ -107,6 +107,12 @@ export function validateComposer(input: {
   const has = (p: string) => selected.some((a) => a.platform === p);
   const of = (p: string) => selected.filter((a) => a.platform === p);
 
+  // Instagram story: one image or video, and Instagram shows no caption.
+  const igStory =
+    draft.instagram.isStory === true &&
+    (contentType === "image" || contentType === "video") &&
+    has("instagram");
+
   // ---- whole-post problems -------------------------------------------
   const texts = draft.parts.map((p) => p.text.trim());
   // The first post carries the thread (it's the root), so it needs text.
@@ -417,7 +423,24 @@ export function validateComposer(input: {
     if (g) warnings.push({ id: "aspect", message: g.message });
   }
 
-  if (has("instagram") && !isThread) {
+  if (igStory && mainMedia.length > 1) {
+    issues.push({
+      id: "instagram-story-one-item",
+      message: "An Instagram story takes one image or video. Remove the extra media or turn off Story.",
+      accountIds: of("instagram").map((a) => a.id),
+      network: "instagram",
+    });
+  }
+  if (igStory) {
+    warnings.push({
+      id: "instagram-story-caption",
+      message: "Instagram stories don't show the caption. It's kept on the post in Social0 and used by your other networks.",
+      network: "instagram",
+      tone: "info",
+    });
+  }
+
+  if (has("instagram") && !isThread && !igStory) {
     const outside = images.filter((m) => {
       if (!m.width || !m.height) return false;
       const r = m.width / m.height;

@@ -650,6 +650,38 @@ export const resurfaceEvents = pgTable("resurface_events", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// ===== CAPTION SNIPPETS (saved captions / hashtag sets, 0052) =====
+/**
+ * Reusable text the composer inserts: hashtag sets, signatures, CTAs.
+ * Scoped like posts: the resource owner plus the workspace (null = Main),
+ * so teammates in a workspace share one library.
+ */
+export const captionSnippets = pgTable(
+  "caption_snippets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .references(() => user.id, { onDelete: "cascade" })
+      .notNull(),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, {
+      onDelete: "cascade",
+    }),
+    createdByUserId: text("created_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    userWorkspaceIdx: index("caption_snippets_user_workspace_idx").on(
+      table.userId,
+      table.workspaceId,
+    ),
+  }),
+);
+
 // ===== AUTO-PLUG (X milestone-based reply) =====
 export const autoPlugs = pgTable("auto_plugs", {
   id: uuid("id").defaultRandom().primaryKey(),

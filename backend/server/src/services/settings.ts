@@ -15,6 +15,7 @@ import {
   teams,
   teamMembers,
   legalAcceptances,
+  captionSnippets,
 } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { headers, cookies } from "../lib/http/request-cookies.js";
@@ -463,6 +464,14 @@ export async function deleteAccount(
       .where(eq(userWebhookSubscriptions.userId, userId));
     await db.delete(queuedPosts).where(eq(queuedPosts.userId, userId));
     await db.delete(queueSlots).where(eq(queueSlots.userId, userId));
+    // Saved captions can hold personal text. Best effort: a database that
+    // hasn't run 0052 yet must not block account deletion.
+    await db
+      .delete(captionSnippets)
+      .where(eq(captionSnippets.userId, userId))
+      .catch((err: unknown) =>
+        console.warn("[deleteAccount] caption snippets not deleted:", String(err)),
+      );
     await db.delete(teamMembers).where(eq(teamMembers.userId, userId));
     // Owned teams cascade to workspaces / invites / members.
     await db.delete(teams).where(eq(teams.ownerUserId, userId));

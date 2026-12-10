@@ -15,7 +15,7 @@ import {
   uploadLinkedInVideo,
 } from "../lib/linkedin-media.js";
 import { publishToPlatform } from "../lib/publish-platforms/index.js";
-import { instagramCollaborators } from "../lib/publish-platforms/instagram.js";
+import { instagramCollaborators, isInstagramStory } from "../lib/publish-platforms/instagram.js";
 import type { PlatformPublishOptions } from "../lib/publish-platforms/types.js";
 import {
   isValidPostId,
@@ -1622,6 +1622,7 @@ export async function executePublish(
                 options?.instagramConfig?.isTrialReel === true ||
                 instagramMeta?.isTrialReel === true,
               collaborators: instagramCollaborators(instagramMeta?.collaborators),
+              isStory: isInstagramStory(instagramMeta),
               firstComment:
                 typeof instagramMeta?.firstComment === "string" &&
                 instagramMeta.firstComment.trim()

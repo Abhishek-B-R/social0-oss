@@ -24,6 +24,13 @@ import {
   emitPostScheduledWebhook,
 } from "../lib/post-lifecycle-webhooks.js";
 import { sanitizePostMetadata } from "../lib/post-metadata-sanitize.js";
+import {
+  asRecord,
+  parseInstagramAccountOptions,
+  readBoolean,
+  readString,
+  readStringList,
+} from "../lib/v1-platform-options.js";
 import type { V1Scope } from "../lib/v1-workspace.js";
 import {
   checkSelectedAccounts,
@@ -266,42 +273,6 @@ export type V1CreatePostInput = {
 
 type TargetAccount = { id: string; platform: string };
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function readString(obj: Record<string, unknown>, keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = obj[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return undefined;
-}
-
-function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | undefined {
-  for (const key of keys) {
-    const value = obj[key];
-    if (typeof value === "boolean") return value;
-  }
-  return undefined;
-}
-
-/** A string array, or a comma-separated string. */
-function readStringList(obj: Record<string, unknown>, keys: string[]): string[] | undefined {
-  for (const key of keys) {
-    const value = obj[key];
-    const list = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : null;
-    if (!list) continue;
-    return list
-      .filter((v): v is string => typeof v === "string")
-      .map((v) => v.trim())
-      .filter(Boolean);
-  }
-  return undefined;
-}
-
 function readMediaIds(obj: Record<string, unknown>): string[] | undefined {
   const value = obj.media ?? obj.media_ids ?? obj.mediaIds;
   if (!Array.isArray(value)) return undefined;
@@ -539,20 +510,12 @@ async function compilePlatformOptions(input: {
     const instagramMeta = asRecord(metadata.instagram) ?? {};
     for (const account of accountsForPlatform(targetAccounts, "instagram")) {
       const accountConfig = optionForAccount(instagram, account.id);
-      const coverImageUrl = readString(accountConfig, ["cover_image_url", "coverImageUrl", "cover_url", "coverUrl"]);
-      const isTrialReel = readBoolean(accountConfig, ["trial_reel", "trialReel", "isTrialReel"]);
-      const firstComment = readString(accountConfig, ["first_comment", "firstComment"]);
-      const collaborators = readStringList(accountConfig, ["collaborators"]);
-      if (collaborators && collaborators.length > 3) {
-        return { ok: false, error: "instagram.collaborators allows at most 3 usernames" };
-      }
-      if (coverImageUrl || isTrialReel !== undefined || firstComment || collaborators) {
+      const parsed = parseInstagramAccountOptions(accountConfig);
+      if (!parsed.ok) return parsed;
+      if (parsed.options) {
         instagramMeta[account.id] = {
           ...(asRecord(instagramMeta[account.id]) ?? {}),
-          ...(coverImageUrl ? { coverImageUrl } : {}),
-          ...(isTrialReel !== undefined ? { isTrialReel } : {}),
-          ...(firstComment ? { firstComment: firstComment.slice(0, 2200) } : {}),
-          ...(collaborators ? { collaborators } : {}),
+          ...parsed.options,
         };
       }
     }

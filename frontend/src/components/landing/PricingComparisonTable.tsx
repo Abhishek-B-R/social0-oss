@@ -129,6 +129,16 @@ export const COMPARE_ROWS: CompareRow[] = [
   ),
   f("Drafts", "Save unfinished posts and finish them later from Drafts.", ALL),
   f(
+    "Instagram Stories",
+    "Schedule an image or video to your Instagram story, alongside feed posts and Reels.",
+    ALL,
+  ),
+  f(
+    "Saved captions & hashtag sets",
+    "Save hashtag sets, sign-offs and links once, then add them to any post in one click.",
+    ALL,
+  ),
+  f(
     "Publish now",
     "Send immediately with live per-platform progress until done.",
     ALL,
@@ -189,13 +199,13 @@ export const COMPARE_ROWS: CompareRow[] = [
     PAID,
   ),
   f(
-    "Auto-plug (performance CTA replies)",
-    "Automatically add a CTA reply when a post hits a performance threshold (e.g. on X).",
+    "Auto-plug on X (performance CTA replies)",
+    "Automatically add a CTA reply when an X post hits a likes or reposts threshold. X only for now.",
     PAID,
   ),
   f(
-    "Auto-repost / resurface",
-    "Automatically repost evergreen content on an interval with optional limits.",
+    "Auto-repost / resurface on X",
+    "Automatically repost evergreen X posts on an interval with optional limits. X only for now.",
     PAID,
   ),
   f(

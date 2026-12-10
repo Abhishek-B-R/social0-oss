@@ -149,7 +149,7 @@ export function PricingCards({
               </>,
               "Unlimited posts and scheduling",
               "Bulk image and video tools",
-              "Auto-repost and auto-plug",
+              "Auto-repost and auto-plug on X",
               "REST API, MCP and CLI · 1,000 requests/hour",
             ]}
           />

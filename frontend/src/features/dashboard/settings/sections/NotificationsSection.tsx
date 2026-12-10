@@ -87,7 +87,7 @@ function EmailPrefsForm({ initial }: { initial: EmailPrefs }) {
           prefs.set({ ...v, automationEmails: checked }, { immediate: true })
         }
         label="Automation emails"
-        description="Reminders Social0 sends on its own, like when you haven't posted or connected an account. Turning this off also stops failure emails."
+        description="Reminders Social0 sends on its own, like when you haven't posted or connected an account, or your schedule has run empty. Turning this off also stops failure emails."
       />
     </SettingsCard>
   );

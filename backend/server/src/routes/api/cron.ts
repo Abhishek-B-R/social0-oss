@@ -13,6 +13,7 @@ import { maybeFinalizePostPublish } from "../../publish/finalize-post.js";
 import { isValidUUID } from "../../lib/validation.js";
 import { reconcileAgencyExtraAccounts } from "../../lib/extra-accounts.js";
 import { runLifecycleEmails } from "../../lib/lifecycle-emails.js";
+import { runQueueEmptyReminders } from "../../lib/queue-empty-reminder.js";
 import { getPublishHealth } from "../../lib/publish-health.js";
 import { reconcileTikTokUnconfirmed } from "../../lib/tiktok-reconcile.js";
 
@@ -240,6 +241,10 @@ export async function registerCronRoutes(app: FastifyInstance) {
       .catch((e: unknown) =>
         console.error("[cron/lifecycle-emails] failed", String(e)),
       );
+    // "Queue is empty" reminder rides the same 10-minute schedule.
+    void runQueueEmptyReminders()
+      .then((r) => console.log("[cron/queue-empty] done", r))
+      .catch((e: unknown) => console.error("[cron/queue-empty] failed", String(e)));
     return reply.status(202).send({ accepted: true });
   });
 

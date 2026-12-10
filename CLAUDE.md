@@ -280,7 +280,7 @@ Billing provider: **Dodo Payments** (not Stripe). Env: `DODO_PAYMENTS_*`.
 - Hosting: Neon Postgres
 - **AI: never migrate / alter schema without an explicit user command.**
 
-Notable domains: users/sessions (Better Auth), `user_settings` (onboarding flags, email prefs, plan tier), `legal_acceptances`, `connected_accounts`, `posts` / `post_publications` / media, `publish_jobs` / events, teams/workspaces, queue slots, resurface/autoplug, API keys, webhooks. Analytics and inbox are live platform fetches, no dedicated tables (analytics may persist a resolved TikTok public video id onto `post_publications`).
+Notable domains: users/sessions (Better Auth), `user_settings` (onboarding flags, email prefs, plan tier), `legal_acceptances`, `connected_accounts`, `posts` / `post_publications` / media, `caption_snippets` (composer saved captions), `publish_jobs` / events, teams/workspaces, queue slots, resurface/autoplug, API keys, webhooks. Analytics and inbox are live platform fetches, no dedicated tables (analytics may persist a resolved TikTok public video id onto `post_publications`).
 
 ---
 
